@@ -1,18 +1,10 @@
--- CraftNeed: for the recipe selected in the Professions window, shows
---   * how many you can craft, and which reagent limits you
---   * how many more of each reagent you need to use up your most plentiful
---     reagent, or to reach a count you set (plan box, or /need <count>)
--- Counts bags + bank.
-
 local addonName = ...
 
--- Read version from TOC file. The packager writes @project-version@ in from the git tag;
--- an unpackaged checkout still holds the raw token.
 local GetAddOnMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
 local tocVersion = GetAddOnMetadata and GetAddOnMetadata(addonName, "Version")
 local VERSION = (tocVersion and not tocVersion:find("@", 1, true)) and tocVersion or "dev"
 
-local manualTarget, manualRecipe -- set by the plan box or /need <count>
+local manualTarget, manualRecipe
 
 local PAD, ROW_H, COLS = 12, 34, 2
 local WHITE = "Interface\\Buttons\\WHITE8x8"
@@ -24,14 +16,28 @@ local GREEN = { 0.25, 0.85, 0.35 }
 local RED = { 0.95, 0.3, 0.25 }
 local ORANGE = { 1, 0.55, 0.2 }
 
+local DIFF = Enum.TradeskillRelativeDifficulty or { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
+local DIFFICULTY_COLORS = {
+    [DIFF.Optimal] = { 1, 0.5, 0.25 },
+    [DIFF.Medium] = { 1, 1, 0 },
+    [DIFF.Easy] = { 0.25, 0.75, 0.25 },
+    [DIFF.Trivial] = { 0.5, 0.5, 0.5 },
+}
+
+local function DifficultyColor(info)
+    if not info then return GOLD end
+    if info.canSkillUp == false then return DIFFICULTY_COLORS[DIFF.Trivial] end
+    return DIFFICULTY_COLORS[info.relativeDifficulty] or GOLD
+end
+
 local function Hex(c) return ("|cff%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255) end
 
-local requested = {} -- item IDs already asked of the server
+local requested = {}
 
 local function ItemName(id)
     local name = C_Item.GetItemNameByID(id)
     if not name and not requested[id] and C_Item.RequestLoadItemDataByID then
-        requested[id] = true -- ask once; GET_ITEM_INFO_RECEIVED refreshes when it arrives
+        requested[id] = true
         C_Item.RequestLoadItemDataByID(id)
     end
     return name or ("item " .. id)
@@ -41,9 +47,6 @@ local function ItemIcon(id)
     return (C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or 134400
 end
 
----------------------------------------------------------------------------
--- Math
----------------------------------------------------------------------------
 local function Analyze(recipeID, target)
     local ok, s = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
     if not ok or not s or not s.reagentSlotSchematics then return nil end
@@ -108,9 +111,6 @@ local function ChatLines(res)
     return out
 end
 
----------------------------------------------------------------------------
--- UI helpers
----------------------------------------------------------------------------
 local function Flat(frame, r, g, b, a, border)
     frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     frame:SetBackdropColor(r, g, b, a)
@@ -131,12 +131,8 @@ local function SmallButton(parent, label, width)
     return b
 end
 
----------------------------------------------------------------------------
--- Panel
----------------------------------------------------------------------------
 local panel, rowsPool, Refresh = nil, {}, nil
 
--- Collapse bursts (bag updates, item loads, recipe init) into one refresh next frame.
 local pending = false
 local function QueueRefresh()
     if pending then return end
@@ -249,7 +245,6 @@ local function Build()
     panel:SetFrameStrata(ProfessionsFrame:GetFrameStrata())
     Flat(panel, 0.04, 0.04, 0.05, 0.94, { 0.35, 0.3, 0.2, 1 })
 
-    -- gold accent line on top
     local accent = panel:CreateTexture(nil, "BORDER")
     accent:SetTexture(WHITE)
     accent:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.7)
@@ -257,11 +252,11 @@ local function Build()
     accent:SetPoint("TOPRIGHT", -1, -1)
     accent:SetHeight(2)
 
-    -- header: recipe icon, name, limiting line
     local iconBorder = CreateFrame("Frame", nil, panel, "BackdropTemplate")
     iconBorder:SetSize(38, 38)
     iconBorder:SetPoint("TOPLEFT", PAD, -PAD)
     Flat(iconBorder, 0, 0, 0, 1, { GOLD[1], GOLD[2], GOLD[3], 0.6 })
+    panel.iconBorder = iconBorder
     panel.icon = iconBorder:CreateTexture(nil, "ARTWORK")
     panel.icon:SetPoint("TOPLEFT", 1, -1)
     panel.icon:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -275,7 +270,6 @@ local function Build()
     panel.sub:SetPoint("TOPLEFT", panel.title, "BOTTOMLEFT", 0, -5)
     panel.sub:SetJustifyH("LEFT")
 
-    -- right: MAX badge
     local badge = CreateFrame("Frame", nil, panel, "BackdropTemplate")
     badge:SetSize(70, 38)
     badge:SetPoint("TOPRIGHT", -PAD, -PAD)
@@ -288,7 +282,6 @@ local function Build()
     panel.max:SetPoint("BOTTOM", 0, 4)
     panel.badge = badge
 
-    -- plan controls, left of badge
     local plan = CreateFrame("Frame", nil, panel)
     plan:SetSize(200, 38)
     plan:SetPoint("RIGHT", badge, "LEFT", -16, 0)
@@ -329,7 +322,6 @@ local function Build()
     panel.planHint:SetPoint("BOTTOMRIGHT", 0, 0)
     panel.planHint:SetJustifyH("RIGHT")
 
-    -- divider
     local div = panel:CreateTexture(nil, "BORDER")
     div:SetTexture(WHITE)
     div:SetVertexColor(1, 1, 1, 0.08)
@@ -340,7 +332,6 @@ local function Build()
     panel.summary = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.summary:SetJustifyH("LEFT")
 
-    -- Events only while the panel is visible; it hides with the Professions window.
     panel:SetScript("OnShow", function(self)
         self:RegisterEvent("BAG_UPDATE_DELAYED")
         self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -367,10 +358,12 @@ Refresh = function()
     panel.res = res
     if not res then panel:Hide() return end
 
-    -- header
     local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
     panel.icon:SetTexture((info and info.icon) or 134400)
     panel.title:SetText(res.name)
+    local dc = DifficultyColor(info)
+    panel.title:SetTextColor(dc[1], dc[2], dc[3])
+    panel.iconBorder:SetBackdropBorderColor(dc[1], dc[2], dc[3], 0.9)
     if res.balanced then
         panel.sub:SetText(res.max > 0 and "All reagents are evenly stocked." or "You have none of the reagents.")
         panel.sub:SetTextColor(0.7, 0.7, 0.7)
@@ -394,7 +387,6 @@ Refresh = function()
         panel.planHint:SetText(("auto: uses all %s"):format(ItemName(res.plenty.id)))
     end
 
-    -- reagent grid
     local width = panel:GetWidth() - PAD * 2
     local colW = (width - (COLS - 1) * 8) / COLS
     local top = PAD + 38 + 16
@@ -477,9 +469,6 @@ else
     f:SetScript("OnEvent", function(_, _, name) if name == "Blizzard_Professions" then SetupUI() end end)
 end
 
----------------------------------------------------------------------------
--- /need [count]
----------------------------------------------------------------------------
 SLASH_CRAFTNEED1 = "/need"
 SLASH_CRAFTNEED2 = "/craftneed"
 SlashCmdList.CRAFTNEED = function(msg)
