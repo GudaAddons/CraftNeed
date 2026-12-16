@@ -1,6 +1,9 @@
 ## Interface: 16001
 ## Title: CraftNeed
-## Notes: Shows max craftable, the limiting reagent, and how many more reagents you need. /need [count]
-## Version: 1.0.0
+## Notes: Shows how many you can craft, which reagent limits you, and how many more you need. /need [count]
+## Author: Vati
+## Version: @project-version@
+## IconTexture: Interface\Icons\INV_Misc_Note_01
+## X-Category: Professions
 
 CraftNeed.lua

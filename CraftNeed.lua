@@ -4,6 +4,14 @@
 --     reagent, or to reach a count you set (plan box, or /need <count>)
 -- Counts bags + bank.
 
+local addonName = ...
+
+-- Read version from TOC file. The packager writes @project-version@ in from the git tag;
+-- an unpackaged checkout still holds the raw token.
+local GetAddOnMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
+local tocVersion = GetAddOnMetadata and GetAddOnMetadata(addonName, "Version")
+local VERSION = (tocVersion and not tocVersion:find("@", 1, true)) and tocVersion or "dev"
+
 local manualTarget, manualRecipe -- set by the plan box or /need <count>
 
 local PAD, ROW_H, COLS = 12, 34, 2
@@ -445,6 +453,10 @@ end
 SLASH_CRAFTNEED1 = "/need"
 SLASH_CRAFTNEED2 = "/craftneed"
 SlashCmdList.CRAFTNEED = function(msg)
+    if msg and msg:lower():match("^%s*version") then
+        print("|cff33ff99CraftNeed|r: version " .. VERSION)
+        return
+    end
     local recipeID = CurrentRecipeID()
     if not recipeID then
         print("|cff33ff99CraftNeed|r: open a profession and select a recipe first.")
