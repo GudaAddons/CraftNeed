@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: CraftNeed
+## Notes: Shows max craftable, the limiting reagent, and how many more reagents you need. /need [count]
+## Version: 1.0.0
+
+CraftNeed.lua
