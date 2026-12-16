@@ -26,9 +26,14 @@ local ORANGE = { 1, 0.55, 0.2 }
 
 local function Hex(c) return ("|cff%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255) end
 
+local requested = {} -- item IDs already asked of the server
+
 local function ItemName(id)
     local name = C_Item.GetItemNameByID(id)
-    if not name and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+    if not name and not requested[id] and C_Item.RequestLoadItemDataByID then
+        requested[id] = true -- ask once; GET_ITEM_INFO_RECEIVED refreshes when it arrives
+        C_Item.RequestLoadItemDataByID(id)
+    end
     return name or ("item " .. id)
 end
 
@@ -130,6 +135,23 @@ end
 -- Panel
 ---------------------------------------------------------------------------
 local panel, rowsPool, Refresh = nil, {}, nil
+
+-- Collapse bursts (bag updates, item loads, recipe init) into one refresh next frame.
+local pending = false
+local function QueueRefresh()
+    if pending then return end
+    pending = true
+    C_Timer.After(0, function() pending = false; Refresh() end)
+end
+
+local function UsesItem(itemID)
+    local res = panel and panel.res
+    if not res then return false end
+    for _, x in ipairs(res.rows) do
+        if x.id == itemID then return true end
+    end
+    return false
+end
 
 local function CraftingForm()
     local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
@@ -318,14 +340,22 @@ local function Build()
     panel.summary = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.summary:SetJustifyH("LEFT")
 
-    panel:RegisterEvent("BAG_UPDATE_DELAYED")
-    panel:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-    panel:SetScript("OnEvent", function() Refresh() end)
+    -- Events only while the panel is visible; it hides with the Professions window.
+    panel:SetScript("OnShow", function(self)
+        self:RegisterEvent("BAG_UPDATE_DELAYED")
+        self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    end)
+    panel:SetScript("OnHide", function(self) self:UnregisterAllEvents() end)
+    panel:SetScript("OnEvent", function(_, event, itemID, success)
+        if event == "GET_ITEM_INFO_RECEIVED" and not (success and UsesItem(itemID)) then return end
+        QueueRefresh()
+    end)
+    panel:Hide()
 end
 
 Refresh = function()
     if not panel then return end
-    local form, page = CraftingForm()
+    local _, page = CraftingForm()
     local recipeID = CurrentRecipeID()
     if not recipeID or not ProfessionsFrame:IsShown() or (page and not page:IsShown()) then
         panel:Hide()
@@ -428,13 +458,13 @@ local function SetupUI()
     Build()
     local form, page = CraftingForm()
     if form and form.Init then
-        hooksecurefunc(form, "Init", function() C_Timer.After(0, Refresh) end)
+        hooksecurefunc(form, "Init", QueueRefresh)
     end
     if page then
-        page:HookScript("OnShow", function() C_Timer.After(0, Refresh) end)
+        page:HookScript("OnShow", QueueRefresh)
         page:HookScript("OnHide", function() panel:Hide() end)
     end
-    ProfessionsFrame:HookScript("OnShow", function() C_Timer.After(0, Refresh) end)
+    ProfessionsFrame:HookScript("OnShow", QueueRefresh)
     ProfessionsFrame:HookScript("OnHide", function() panel:Hide() end)
     Refresh()
 end
