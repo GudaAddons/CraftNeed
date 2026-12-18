@@ -183,12 +183,12 @@ local function CostText(res)
 end
 
 local function DetailText(res, x)
-    if x.buy == 0 then return nil end
+    if x.missing == 0 then return nil end
     local parts = {}
     if x.elsewhere > 0 then
-        parts[1] = ("%d in mail/alts"):format(x.elsewhere)
+        parts[1] = ("%d in mail/alts"):format(math.min(x.elsewhere, x.missing))
     end
-    if res.prices then
+    if res.prices and x.buy > 0 then
         parts[#parts + 1] = x.unit and ns.FormatMoney(x.unit * x.buy) or "no AH price"
     end
     return #parts > 0 and table.concat(parts, " · ") or nil
@@ -247,7 +247,6 @@ local THEMES = {
         hover = { color = { 1, 1, 1, 0.04 } },
         track = { 1, 1, 1, 0.06 },
         nameFont = "GameFontHighlight",
-        numberFont = NumberFont,
         smallFont = SmallFont,
         bigFont = BigFont,
         inputFont = NumberFont,
@@ -262,7 +261,6 @@ local THEMES = {
         slot = { bg = "Professions-Slot-bg", frame = "Professions-Slot-Frame" },
         track = { 0, 0, 0, 0.5 },
         nameFont = "GameFontHighlight_NoShadow",
-        numberFont = "Number14FontWhite",
         smallFont = "GameFontHighlightSmall",
         bigFont = "GameFontNormalHuge",
         inputFont = "GameFontHighlight",
@@ -442,9 +440,6 @@ local function ApplyRowTheme(r, t)
     Paint(r.hover, t.hover)
 
     r.name:SetFontObject(Font(t.nameFont))
-    r.status:SetFontObject(Font(t.numberFont))
-    r.statusLabel:SetFontObject(Font(t.smallFont))
-    r.statusLabel:SetTextColor(0.5, 0.5, 0.5)
     r.detail:SetFontObject(Font(t.smallFont))
     r.detail:SetTextColor(0.65, 0.65, 0.65)
     r.count:SetFontObject(Font(t.smallFont))
@@ -495,28 +490,22 @@ local function GetRow(i)
     r.slotFrame:SetPoint("TOPLEFT", r.icon, -4, 4)
     r.slotFrame:SetPoint("BOTTOMRIGHT", r.icon, 4, -4)
 
-    r.status = r:CreateFontString(nil, "OVERLAY")
-    r.status:SetJustifyH("RIGHT")
-
-    r.statusLabel = r:CreateFontString(nil, "OVERLAY")
-    r.statusLabel:SetPoint("BOTTOMRIGHT", r.status, "BOTTOMLEFT", -4, 1)
+    r.count = r:CreateFontString(nil, "OVERLAY")
+    r.count:SetPoint("TOPRIGHT", r, "TOPRIGHT", -8, -6)
+    r.count:SetJustifyH("RIGHT")
 
     r.detail = r:CreateFontString(nil, "OVERLAY")
-    r.detail:SetPoint("TOPRIGHT", r.status, "BOTTOMRIGHT", 0, -3)
+    r.detail:SetPoint("TOPRIGHT", r.count, "BOTTOMRIGHT", 0, -4)
     r.detail:SetJustifyH("RIGHT")
 
     r.check = r:CreateTexture(nil, "OVERLAY")
     r.check:SetSize(14, 14)
-    r.check:SetPoint("RIGHT", -8, 1)
+    r.check:SetPoint("RIGHT", r.count, "LEFT", -4, 0)
     r.check:SetTexture(CHECK)
-
-    r.count = r:CreateFontString(nil, "OVERLAY")
-    r.count:SetPoint("TOPRIGHT", r, "TOPRIGHT", -STATUS_W, -6)
-    r.count:SetJustifyH("RIGHT")
 
     r.name = r:CreateFontString(nil, "OVERLAY")
     r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
-    r.name:SetPoint("RIGHT", r.count, "LEFT", -6, 0)
+    r.name:SetPoint("RIGHT", r.count, "LEFT", -22, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
 
@@ -790,11 +779,12 @@ local function FillRow(r, res, x)
     local isLimit = (x == res.limit) and not res.balanced
     r.name:SetTextColor(isLimit and ORANGE[1] or 1, isLimit and ORANGE[2] or 1, isLimit and ORANGE[3] or 1)
 
-    if x.need > 0 then
-        r.count:SetText(("%d / %d"):format(x.have, x.need))
-    else
-        r.count:SetText(("%d  (%d each)"):format(x.have, x.per))
+    local count = x.need > 0 and ("%d / %d"):format(x.have, x.need) or ("%d  (%d each)"):format(x.have, x.per)
+    local extra = x.buy > 0 and x.buy or x.missing
+    if extra > 0 and extra ~= x.need then
+        count = ("%s  %s+%d|r"):format(count, Hex(x.buy > 0 and RED or YELLOW), extra)
     end
+    r.count:SetText(count)
     SetSegments(r, x.need > 0 and x.need or x.have, x.bags, x.bank, x.mail, x.elsewhere - x.mail)
     if x.buy > 0 then
         r.track:SetColorTexture(RED[1], RED[2], RED[3], 0.25)
@@ -803,26 +793,11 @@ local function FillRow(r, res, x)
         r.track:SetColorTexture(track[1], track[2], track[3], track[4])
     end
 
-    if x.missing == 0 then
-        r.status:Hide(); r.statusLabel:Hide(); r.detail:Hide(); r.check:Show()
-        r:SetAlpha(0.5)
-        return
-    end
-
-    local c = x.buy > 0 and RED or YELLOW
-    r.status:SetText(x.buy > 0 and x.buy or x.missing)
-    r.statusLabel:SetText(x.buy > 0 and "need" or "in mail/alts")
-    r.status:SetTextColor(c[1], c[2], c[3])
     local detail = DetailText(res, x)
     r.detail:SetText(detail or "")
-    r.status:ClearAllPoints()
-    if detail then
-        r.status:SetPoint("TOPRIGHT", -8, -5)
-    else
-        r.status:SetPoint("RIGHT", -8, 1)
-    end
-    r.status:Show(); r.statusLabel:Show(); r.detail:Show(); r.check:Hide()
-    r:SetAlpha(1)
+    r.detail:SetShown(detail ~= nil)
+    r.check:SetShown(x.missing == 0)
+    r:SetAlpha(x.missing == 0 and 0.5 or 1)
 end
 
 Refresh = function()
