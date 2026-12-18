@@ -34,13 +34,43 @@ local function Hex(c) return ("|cff%02x%02x%02x"):format(c[1] * 255, c[2] * 255,
 
 local requested = {}
 
-local function ItemName(id)
-    local name = C_Item.GetItemNameByID(id)
-    if not name and not requested[id] and C_Item.RequestLoadItemDataByID then
+local function RequestItem(id)
+    if not requested[id] and C_Item.RequestLoadItemDataByID then
         requested[id] = true
         C_Item.RequestLoadItemDataByID(id)
     end
+end
+
+local function ItemName(id)
+    local name = C_Item.GetItemNameByID(id)
+    if not name then RequestItem(id) end
     return name or ("item " .. id)
+end
+
+local function OutputItemID(recipeID)
+    local ok, out = pcall(C_TradeSkillUI.GetRecipeOutputItemData, recipeID)
+    return ok and out and out.itemID or nil
+end
+
+local MAX_SKILL = 300
+
+local function IsSkillMaxed(recipeID)
+    local ok, prof = pcall(C_TradeSkillUI.GetProfessionInfoByRecipeID, recipeID)
+    return ok and prof and (prof.skillLevel or 0) >= MAX_SKILL
+end
+
+local function NameColor(recipeID, info, outputID)
+    if not IsSkillMaxed(recipeID) then
+        local c = DifficultyColor(info)
+        return c[1], c[2], c[3]
+    end
+    local quality = outputID and C_Item.GetItemQualityByID(outputID)
+    if not quality then
+        if outputID then RequestItem(outputID) end
+        return 1, 1, 1
+    end
+    local r, g, b = C_Item.GetItemQualityColor(quality)
+    return r, g, b
 end
 
 local function ItemIcon(id)
@@ -78,6 +108,7 @@ local function Analyze(recipeID, target)
     local res = {
         recipeID = recipeID,
         name = s.name or ("recipe " .. recipeID),
+        outputID = s.outputItemID or OutputItemID(recipeID),
         rows = rows,
         max = limit.n,
         limit = limit,
@@ -143,6 +174,7 @@ end
 local function UsesItem(itemID)
     local res = panel and panel.res
     if not res then return false end
+    if res.outputID == itemID then return true end
     for _, x in ipairs(res.rows) do
         if x.id == itemID then return true end
     end
@@ -361,9 +393,9 @@ Refresh = function()
     local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
     panel.icon:SetTexture((info and info.icon) or 134400)
     panel.title:SetText(res.name)
-    local dc = DifficultyColor(info)
-    panel.title:SetTextColor(dc[1], dc[2], dc[3])
-    panel.iconBorder:SetBackdropBorderColor(dc[1], dc[2], dc[3], 0.9)
+    local nr, ng, nb = NameColor(recipeID, info, res.outputID)
+    panel.title:SetTextColor(nr, ng, nb)
+    panel.iconBorder:SetBackdropBorderColor(nr, ng, nb, 0.9)
     if res.balanced then
         panel.sub:SetText(res.max > 0 and "All reagents are evenly stocked." or "You have none of the reagents.")
         panel.sub:SetTextColor(0.7, 0.7, 0.7)
