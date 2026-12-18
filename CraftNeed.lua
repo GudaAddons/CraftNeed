@@ -485,9 +485,6 @@ local function GetRow(i)
     if rowsPool[i] then return rowsPool[i] end
     local r = CreateFrame("Button", nil, panel)
     r:SetHeight(ROW_H - 4)
-    r:SetFrameLevel(panel:GetFrameLevel() + 5)
-    r:EnableMouse(true)
-    r:RegisterForClicks("LeftButtonUp")
 
     r.hover = r:CreateTexture(nil, "HIGHLIGHT")
     r.hover:SetAllPoints()
@@ -547,7 +544,7 @@ local function GetRow(i)
     r:SetScript("OnEnter", function(self)
         if not self.itemID then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        SetItemTooltip(self.itemID)
+        GameTooltip:SetItemByID(self.itemID)
         local x = self.data
         if x then
             GameTooltip:AddLine(" ")
@@ -586,7 +583,7 @@ local function ApplyTheme()
     panel.icon:SetPoint("TOPLEFT", iconX, -PAD)
     panel.iconEdge:ClearAllPoints()
     panel.iconEdge:SetPoint("TOPLEFT", iconX - 1, -PAD + 1)
-    panel.chevron:SetShown(not t.titleBar)
+    panel.toggle:SetShown(not t.titleBar)
     panel.titleToggle:SetShown(t.titleBar ~= nil)
     panel.titleToggle:SetHeight(t.titleBar or 1)
     local titleBar = t.titleBar or 0
@@ -600,7 +597,6 @@ local function ApplyTheme()
         local border = CreateFrame("Frame", nil, panel, "NineSlicePanelTemplate")
         border:SetAllPoints()
         border:SetFrameLevel(panel:GetFrameLevel())
-        border:EnableMouse(false)
         if pcall(NineSliceUtil.ApplyLayoutByName, border, t.border) then panel.border = border else border:Hide() end
     end
     if panel.border then panel.border:SetShown(t.border ~= nil) end
@@ -718,8 +714,8 @@ local function Build()
 
     local toggle = CreateFrame("Button", nil, header)
     toggle:SetPoint("TOPLEFT")
-    toggle:SetPoint("TOPRIGHT", plan, "TOPLEFT", -8, PAD)
-    toggle:SetHeight(PAD * 2 + HEADER_ICON)
+    toggle:SetSize(PAD + CHEVRON_W, PAD * 2 + HEADER_ICON)
+    panel.toggle = toggle
     panel.chevron = toggle:CreateTexture(nil, "ARTWORK")
     panel.chevron:SetSize(14, 14)
     panel.chevron:SetPoint("LEFT", PAD - 4, 0)
@@ -729,6 +725,30 @@ local function Build()
     toggle:SetScript("OnEnter", function() panel.chevron:SetAlpha(1) end)
     toggle:SetScript("OnLeave", function() panel.chevron:SetAlpha(0.6) end)
     toggle:SetScript("OnClick", ToggleCollapsed)
+
+    local recipeButton = CreateFrame("Button", nil, header)
+    recipeButton:SetPoint("TOPLEFT", panel.icon, "TOPLEFT")
+    recipeButton:SetPoint("BOTTOMLEFT", panel.icon, "BOTTOMLEFT")
+    recipeButton:SetPoint("RIGHT", panel.title, "RIGHT")
+    recipeButton:SetScript("OnEnter", function(self)
+        local res = panel.res
+        if not res then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if res.outputID then
+            SetItemTooltip(res.outputID)
+        else
+            GameTooltip:SetSpellByID(res.recipeID)
+        end
+        GameTooltip:Show()
+    end)
+    recipeButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    recipeButton:SetScript("OnClick", function()
+        local res = panel.res
+        if not (res and IsModifiedClick("CHATLINK")) then return end
+        local link = res.outputID and select(2, C_Item.GetItemInfo(res.outputID))
+            or (C_Spell and C_Spell.GetSpellLink and C_Spell.GetSpellLink(res.recipeID))
+        if link then ChatEdit_InsertLink(link) end
+    end)
 
     local titleToggle = CreateFrame("Button", nil, panel)
     titleToggle:SetPoint("TOPLEFT")
