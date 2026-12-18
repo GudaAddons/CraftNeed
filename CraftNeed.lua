@@ -237,6 +237,7 @@ local THEMES = {
     },
     blizzard = {
         border = "ButtonFrameTemplateNoPortrait",
+        side = 6,
         titleBar = 22,
         bg = { atlas = "Profession-Background-Overview", file = "Interface\\FrameGeneral\\UI-Background-Rock" },
         divider = { atlas = "Options_HorizontalDivider", tint = GOLD, color = { GOLD[1], GOLD[2], GOLD[3], 0.4 }, height = 2 },
@@ -357,15 +358,44 @@ local function SetSegments(r, total, ...)
     if not r:GetScript("OnUpdate") then r:SetScript("OnUpdate", AnimateSegments) end
 end
 
-local function TooltipLine(label, count, color)
-    GameTooltip:AddDoubleLine(label, count, color[1], color[2], color[3], 1, 1, 1)
-end
-
 local function QualityRGB(itemID)
     local quality = C_Item.GetItemQualityByID(itemID)
     if not quality then return 0.3, 0.3, 0.3 end
     local r, g, b = C_Item.GetItemQualityColor(quality)
     return r, g, b
+end
+
+local function FindInBags(itemID)
+    if not (C_Container and C_Container.GetContainerItemID) then return nil end
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            if C_Container.GetContainerItemID(bag, slot) == itemID then return bag, slot end
+        end
+    end
+end
+
+local function TooltipFilled()
+    return (GameTooltip:NumLines() or 0) > 0
+end
+
+local function SetItemTooltip(itemID)
+    local bag, slot = FindInBags(itemID)
+    if bag then
+        GameTooltip:SetBagItem(bag, slot)
+        if TooltipFilled() then return end
+    end
+    local _, link = C_Item.GetItemInfo(itemID)
+    GameTooltip:SetHyperlink(link or ("item:" .. itemID))
+    if TooltipFilled() then return end
+    if GameTooltip.SetItemByID then
+        GameTooltip:SetItemByID(itemID)
+        if TooltipFilled() then return end
+    end
+    GameTooltip:SetText(ItemName(itemID), QualityRGB(itemID))
+end
+
+local function TooltipLine(label, count, color)
+    GameTooltip:AddDoubleLine(label, count, color[1], color[2], color[3], 1, 1, 1)
 end
 
 local panel, rowsPool, Refresh = nil, {}, nil
@@ -517,7 +547,7 @@ local function GetRow(i)
     r:SetScript("OnEnter", function(self)
         if not self.itemID then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetItemByID(self.itemID)
+        SetItemTooltip(self.itemID)
         local x = self.data
         if x then
             GameTooltip:AddLine(" ")
@@ -561,8 +591,9 @@ local function ApplyTheme()
     panel.titleToggle:SetHeight(t.titleBar or 1)
     local titleBar = t.titleBar or 0
     panel.header:ClearAllPoints()
-    panel.header:SetPoint("TOPLEFT", 0, -titleBar)
-    panel.header:SetPoint("TOPRIGHT", 0, -titleBar)
+    local side = t.side or 0
+    panel.header:SetPoint("TOPLEFT", side, -titleBar)
+    panel.header:SetPoint("TOPRIGHT", -side, -titleBar)
     panel.summary:SetJustifyH(t.titleBar and "CENTER" or "LEFT")
 
     if t.border and not panel.border and NineSliceUtil and NineSliceUtil.ApplyLayoutByName then
@@ -844,14 +875,15 @@ Refresh = function()
         return
     end
 
-    local width = panel:GetWidth() - PAD * 2
+    local left = PAD + (theme.side or 0)
+    local width = panel:GetWidth() - left * 2
     local colW = (width - (COLS - 1) * COL_GAP) / COLS
     local top = titleBar + PAD + HEADER_ICON + 16
     for i, x in ipairs(res.rows) do
         local r = GetRow(i)
         local col, line = (i - 1) % COLS, math.floor((i - 1) / COLS)
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", PAD + col * (colW + COL_GAP), -(top + line * ROW_H))
+        r:SetPoint("TOPLEFT", left + col * (colW + COL_GAP), -(top + line * ROW_H))
         r:SetWidth(colW)
         r.trackWidth = colW - (4 + ICON + 8) - STATUS_W
         FillRow(r, res, x)
