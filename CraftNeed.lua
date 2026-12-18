@@ -6,9 +6,10 @@ local VERSION = (tocVersion and not tocVersion:find("@", 1, true)) and tocVersio
 
 local manualTarget, manualRecipe
 
-local PAD, ROW_H, COLS, STATUS_W = 12, 34, 2, 180
+local PAD, ROW_H, COLS, COL_GAP, STATUS_W = 12, 34, 2, 16, 180
+local ICON, HEADER_ICON = 22, 38
 local WHITE = "Interface\\Buttons\\WHITE8x8"
-local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
+local ARROW = "Interface\\ChatFrame\\ChatFrameExpandArrow"
 local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
 
 local GOLD = { 1, 0.82, 0 }
@@ -188,24 +189,46 @@ local function ChatLines(res)
     return out
 end
 
-local function Flat(frame, r, g, b, a, border)
-    frame:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    frame:SetBackdropColor(r, g, b, a)
-    local c = border or { 0.3, 0.3, 0.3, 1 }
-    frame:SetBackdropBorderColor(c[1], c[2], c[3], c[4])
+local function Solid(parent, layer, r, g, b, a, sublevel)
+    local t = parent:CreateTexture(nil, layer, nil, sublevel)
+    t:SetColorTexture(r, g, b, a)
+    return t
 end
 
-local function SmallButton(parent, label, width)
-    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
-    b:SetSize(width or 20, 20)
-    Flat(b, 0.12, 0.12, 0.12, 1)
-    local t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    t:SetPoint("CENTER")
-    t:SetText(label)
-    b.label = t
-    b:SetScript("OnEnter", function(self) self:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 1) end)
-    b:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(0.3, 0.3, 0.3, 1) end)
+local function ArrowButton(parent, pointsLeft)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(16, 16)
+    local t = b:CreateTexture(nil, "ARTWORK")
+    t:SetAllPoints()
+    t:SetTexture(ARROW)
+    if pointsLeft then t:SetTexCoord(1, 0, 0, 1) end
+    t:SetVertexColor(0.8, 0.8, 0.8)
+    b:SetAlpha(0.6)
+    b:SetScript("OnEnter", function(self) self:SetAlpha(1) end)
+    b:SetScript("OnLeave", function(self) self:SetAlpha(0.6) end)
     return b
+end
+
+local function SmoothSet(bar, value)
+    bar.target = value
+    if bar:GetScript("OnUpdate") then return end
+    bar:SetScript("OnUpdate", function(self, elapsed)
+        local current = self:GetValue()
+        local diff = self.target - current
+        if math.abs(diff) < 0.005 then
+            self:SetValue(self.target)
+            self:SetScript("OnUpdate", nil)
+        else
+            self:SetValue(current + diff * math.min(1, elapsed * 12))
+        end
+    end)
+end
+
+local function QualityRGB(itemID)
+    local quality = C_Item.GetItemQualityByID(itemID)
+    if not quality then return 0.3, 0.3, 0.3 end
+    local r, g, b = C_Item.GetItemQualityColor(quality)
+    return r, g, b
 end
 
 local panel, rowsPool, Refresh = nil, {}, nil
@@ -251,51 +274,54 @@ end
 
 local function GetRow(i)
     if rowsPool[i] then return rowsPool[i] end
-    local r = CreateFrame("Frame", nil, panel, "BackdropTemplate")
+    local r = CreateFrame("Button", nil, panel)
     r:SetHeight(ROW_H - 4)
-    Flat(r, 0.1, 0.1, 0.1, 0.9, { 0.2, 0.2, 0.2, 1 })
+
+    local hover = Solid(r, "HIGHLIGHT", 1, 1, 1, 0.04)
+    hover:SetAllPoints()
 
     r.icon = r:CreateTexture(nil, "ARTWORK")
-    r.icon:SetSize(ROW_H - 10, ROW_H - 10)
-    r.icon:SetPoint("LEFT", 3, 0)
+    r.icon:SetSize(ICON, ICON)
+    r.icon:SetPoint("LEFT", 4, 1)
     r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.iconEdge = r:CreateTexture(nil, "BORDER")
+    r.iconEdge:SetPoint("TOPLEFT", r.icon, -1, 1)
+    r.iconEdge:SetPoint("BOTTOMRIGHT", r.icon, 1, -1)
 
     r.status = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     r.status:SetJustifyH("RIGHT")
 
     r.detail = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.detail:SetPoint("BOTTOMRIGHT", -8, 3)
+    r.detail:SetPoint("BOTTOMRIGHT", -8, 6)
     r.detail:SetJustifyH("RIGHT")
-    r.detail:SetTextColor(0.75, 0.75, 0.75)
+    r.detail:SetTextColor(0.65, 0.65, 0.65)
 
     r.check = r:CreateTexture(nil, "OVERLAY")
-    r.check:SetSize(16, 16)
-    r.check:SetPoint("RIGHT", -8, 0)
+    r.check:SetSize(14, 14)
+    r.check:SetPoint("RIGHT", -8, 1)
     r.check:SetTexture(CHECK)
 
+    r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.count:SetPoint("TOPRIGHT", r, "TOPRIGHT", -STATUS_W, -6)
+    r.count:SetJustifyH("RIGHT")
+
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 7, -1)
+    r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
+    r.name:SetPoint("RIGHT", r.count, "LEFT", -6, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
 
-    r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.count:SetPoint("TOPRIGHT", r, "TOPRIGHT", -STATUS_W, -5)
-    r.count:SetJustifyH("RIGHT")
-    r.name:SetPoint("RIGHT", r.count, "LEFT", -6, 0)
-
-    r.barBg = r:CreateTexture(nil, "BACKGROUND", nil, 1)
-    r.barBg:SetTexture(WHITE)
-    r.barBg:SetVertexColor(0, 0, 0, 0.6)
-    r.barBg:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 7, 1)
-    r.barBg:SetPoint("RIGHT", r, "RIGHT", -STATUS_W, 0)
-    r.barBg:SetHeight(5)
+    local track = Solid(r, "BACKGROUND", 1, 1, 1, 0.06)
+    track:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, -3)
+    track:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+    track:SetHeight(2)
 
     r.bar = CreateFrame("StatusBar", nil, r)
-    r.bar:SetStatusBarTexture(BAR)
-    r.bar:SetAllPoints(r.barBg)
+    r.bar:SetStatusBarTexture(WHITE)
+    r.bar:SetAllPoints(track)
     r.bar:SetMinMaxValues(0, 1)
+    r.bar:SetValue(0)
 
-    r:EnableMouse(true)
     r:SetScript("OnEnter", function(self)
         if not self.itemID then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -309,13 +335,9 @@ local function GetRow(i)
             end
         end
         GameTooltip:Show()
-        self:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.8)
     end)
-    r:SetScript("OnLeave", function(self)
-        GameTooltip:Hide()
-        self:SetBackdropBorderColor(0.2, 0.2, 0.2, 1)
-    end)
-    r:SetScript("OnMouseUp", function(self)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(self)
         if self.itemID and IsModifiedClick("CHATLINK") then
             local _, link = C_Item.GetItemInfo(self.itemID)
             if link then ChatEdit_InsertLink(link) end
@@ -327,66 +349,66 @@ local function GetRow(i)
 end
 
 local function Build()
-    panel = CreateFrame("Frame", "CraftNeedPanel", ProfessionsFrame, "BackdropTemplate")
+    panel = CreateFrame("Frame", "CraftNeedPanel", ProfessionsFrame)
     panel:SetPoint("TOPLEFT", ProfessionsFrame, "BOTTOMLEFT", 0, -3)
     panel:SetPoint("TOPRIGHT", ProfessionsFrame, "BOTTOMRIGHT", 0, -3)
     panel:SetHeight(100)
     panel:SetFrameStrata(ProfessionsFrame:GetFrameStrata())
-    Flat(panel, 0.04, 0.04, 0.05, 0.94, { 0.35, 0.3, 0.2, 1 })
 
-    local accent = panel:CreateTexture(nil, "BORDER")
-    accent:SetTexture(WHITE)
-    accent:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.7)
-    accent:SetPoint("TOPLEFT", 1, -1)
-    accent:SetPoint("TOPRIGHT", -1, -1)
-    accent:SetHeight(2)
+    Solid(panel, "BACKGROUND", 0.03, 0.03, 0.04, 0.92):SetAllPoints()
+    local accent = Solid(panel, "BORDER", GOLD[1], GOLD[2], GOLD[3], 0.8)
+    accent:SetPoint("TOPLEFT")
+    accent:SetPoint("TOPRIGHT")
+    accent:SetHeight(1)
 
-    local iconBorder = CreateFrame("Frame", nil, panel, "BackdropTemplate")
-    iconBorder:SetSize(38, 38)
-    iconBorder:SetPoint("TOPLEFT", PAD, -PAD)
-    Flat(iconBorder, 0, 0, 0, 1, { GOLD[1], GOLD[2], GOLD[3], 0.6 })
-    panel.iconBorder = iconBorder
-    panel.icon = iconBorder:CreateTexture(nil, "ARTWORK")
-    panel.icon:SetPoint("TOPLEFT", 1, -1)
-    panel.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    local fade = panel:CreateAnimationGroup()
+    local alpha = fade:CreateAnimation("Alpha")
+    alpha:SetFromAlpha(0)
+    alpha:SetToAlpha(1)
+    alpha:SetDuration(0.15)
+
+    panel.iconEdge = panel:CreateTexture(nil, "BORDER")
+    panel.iconEdge:SetSize(HEADER_ICON + 2, HEADER_ICON + 2)
+    panel.iconEdge:SetPoint("TOPLEFT", PAD - 1, -PAD + 1)
+    panel.icon = panel:CreateTexture(nil, "ARTWORK")
+    panel.icon:SetSize(HEADER_ICON, HEADER_ICON)
+    panel.icon:SetPoint("TOPLEFT", PAD, -PAD)
     panel.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    panel.title:SetPoint("TOPLEFT", iconBorder, "TOPRIGHT", 10, -2)
+    panel.title:SetPoint("TOPLEFT", panel.icon, "TOPRIGHT", 10, -2)
     panel.title:SetJustifyH("LEFT")
 
     panel.sub = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.sub:SetPoint("TOPLEFT", panel.title, "BOTTOMLEFT", 0, -5)
     panel.sub:SetJustifyH("LEFT")
 
-    local badge = CreateFrame("Frame", nil, panel, "BackdropTemplate")
-    badge:SetSize(70, 38)
-    badge:SetPoint("TOPRIGHT", -PAD, -PAD)
-    Flat(badge, 0.08, 0.15, 0.08, 1, { GREEN[1], GREEN[2], GREEN[3], 0.7 })
-    local badgeLabel = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    badgeLabel:SetPoint("TOP", 0, -4)
-    badgeLabel:SetText("CAN MAKE")
-    badgeLabel:SetTextColor(0.7, 0.7, 0.7)
-    panel.max = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    panel.max:SetPoint("BOTTOM", 0, 4)
-    panel.badge = badge
+    panel.max = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    panel.max:SetPoint("TOPRIGHT", -PAD - 4, -PAD + 2)
+    panel.max:SetJustifyH("RIGHT")
+    local maxLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    maxLabel:SetPoint("TOPRIGHT", panel.max, "BOTTOMRIGHT", 0, -1)
+    maxLabel:SetText("can make")
 
     local plan = CreateFrame("Frame", nil, panel)
-    plan:SetSize(200, 38)
-    plan:SetPoint("RIGHT", badge, "LEFT", -16, 0)
+    plan:SetSize(170, HEADER_ICON)
+    plan:SetPoint("TOPRIGHT", -PAD - 90, -PAD)
 
-    local auto = SmallButton(plan, "Auto", 40)
-    auto:SetPoint("TOPRIGHT", 0, 0)
+    local auto = CreateFrame("Button", nil, plan)
+    auto:SetSize(30, 16)
+    auto:SetPoint("TOPRIGHT", 0, -2)
+    auto.label = auto:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    auto.label:SetPoint("RIGHT")
+    auto.label:SetText("auto")
     auto:SetScript("OnClick", function() SetTarget(nil) end)
     panel.auto = auto
 
-    local plus = SmallButton(plan, "+")
-    plus:SetPoint("RIGHT", auto, "LEFT", -6, 0)
+    local nextButton = ArrowButton(plan, false)
+    nextButton:SetPoint("RIGHT", auto, "LEFT", -10, 0)
 
-    local box = CreateFrame("EditBox", nil, plan, "BackdropTemplate")
-    box:SetSize(44, 20)
-    box:SetPoint("RIGHT", plus, "LEFT", -3, 0)
-    Flat(box, 0, 0, 0, 1)
+    local box = CreateFrame("EditBox", nil, plan)
+    box:SetSize(36, 16)
+    box:SetPoint("RIGHT", nextButton, "LEFT", -2, 0)
     box:SetFontObject("GameFontHighlight")
     box:SetJustifyH("CENTER")
     box:SetAutoFocus(false)
@@ -394,34 +416,41 @@ local function Build()
     box:SetMaxLetters(4)
     box:SetScript("OnEnterPressed", function(self) self:ClearFocus(); SetTarget(tonumber(self:GetText())) end)
     box:SetScript("OnEscapePressed", function(self) self:ClearFocus(); Refresh() end)
+    local underline = Solid(box, "BORDER", 1, 1, 1, 0.15)
+    underline:SetPoint("BOTTOMLEFT", 4, -1)
+    underline:SetPoint("BOTTOMRIGHT", -4, -1)
+    underline:SetHeight(1)
     panel.box = box
 
-    local minus = SmallButton(plan, "-")
-    minus:SetPoint("RIGHT", box, "LEFT", -3, 0)
+    local prevButton = ArrowButton(plan, true)
+    prevButton:SetPoint("RIGHT", box, "LEFT", -2, 0)
 
-    local planLabel = plan:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    planLabel:SetPoint("RIGHT", minus, "LEFT", -6, 0)
-    planLabel:SetText("PLAN")
-    planLabel:SetTextColor(0.7, 0.7, 0.7)
+    local planLabel = plan:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    planLabel:SetPoint("RIGHT", prevButton, "LEFT", -6, 0)
+    planLabel:SetText("plan")
 
-    plus:SetScript("OnClick", function() SetTarget((panel.res and panel.res.target or 0) + (IsShiftKeyDown() and 5 or 1)) end)
-    minus:SetScript("OnClick", function() SetTarget(math.max(0, (panel.res and panel.res.target or 0) - (IsShiftKeyDown() and 5 or 1))) end)
+    local function Step(delta)
+        local current = panel.res and panel.res.target or 0
+        SetTarget(math.max(0, current + delta * (IsShiftKeyDown() and 5 or 1)))
+    end
+    nextButton:SetScript("OnClick", function() Step(1) end)
+    prevButton:SetScript("OnClick", function() Step(-1) end)
 
     panel.planHint = plan:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     panel.planHint:SetPoint("BOTTOMRIGHT", 0, 0)
     panel.planHint:SetJustifyH("RIGHT")
 
-    local div = panel:CreateTexture(nil, "BORDER")
-    div:SetTexture(WHITE)
-    div:SetVertexColor(1, 1, 1, 0.08)
-    div:SetPoint("TOPLEFT", PAD, -(PAD + 38 + 8))
-    div:SetPoint("TOPRIGHT", -PAD, -(PAD + 38 + 8))
-    div:SetHeight(1)
+    local divider = Solid(panel, "BORDER", 1, 1, 1, 0.06)
+    divider:SetPoint("TOPLEFT", PAD, -(PAD + HEADER_ICON + 8))
+    divider:SetPoint("TOPRIGHT", -PAD, -(PAD + HEADER_ICON + 8))
+    divider:SetHeight(1)
 
     panel.summary = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.summary:SetJustifyH("LEFT")
+    panel.summary:SetTextColor(0.8, 0.8, 0.8)
 
     panel:SetScript("OnShow", function(self)
+        fade:Play()
         self:RegisterEvent("BAG_UPDATE_DELAYED")
         self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     end)
@@ -431,6 +460,48 @@ local function Build()
         QueueRefresh()
     end)
     panel:Hide()
+end
+
+local function FillRow(r, res, x)
+    r.itemID = x.id
+    r.data = x
+    r.icon:SetTexture(ItemIcon(x.id))
+    r.iconEdge:SetColorTexture(QualityRGB(x.id))
+    r.name:SetText(ItemName(x.id))
+
+    local isLimit = (x == res.limit) and not res.balanced
+    r.name:SetTextColor(isLimit and ORANGE[1] or 1, isLimit and ORANGE[2] or 1, isLimit and ORANGE[3] or 1)
+
+    if x.need > 0 then
+        r.count:SetText(("%d / %d"):format(x.have, x.need))
+        SmoothSet(r.bar, math.min(1, x.have / x.need))
+    else
+        r.count:SetText(("%d  (%d each)"):format(x.have, x.per))
+        SmoothSet(r.bar, x.have > 0 and 1 or 0)
+    end
+
+    if x.missing == 0 then
+        r.bar:SetStatusBarColor(GREEN[1], GREEN[2], GREEN[3])
+        r.status:Hide(); r.detail:Hide(); r.check:Show()
+        r:SetAlpha(0.5)
+        return false
+    end
+
+    local c = x.buy > 0 and RED or YELLOW
+    r.bar:SetStatusBarColor(c[1], c[2], c[3])
+    r.status:SetText(("need %d"):format(x.missing))
+    r.status:SetTextColor(c[1], c[2], c[3])
+    local detail = DetailText(res, x)
+    r.detail:SetText(detail or "")
+    r.status:ClearAllPoints()
+    if detail then
+        r.status:SetPoint("TOPRIGHT", -8, -4)
+    else
+        r.status:SetPoint("RIGHT", -8, 1)
+    end
+    r.status:Show(); r.detail:Show(); r.check:Hide()
+    r:SetAlpha(1)
+    return true
 end
 
 Refresh = function()
@@ -452,81 +523,45 @@ Refresh = function()
     panel.title:SetText(res.name)
     local nr, ng, nb = NameColor(recipeID, info, res.outputID)
     panel.title:SetTextColor(nr, ng, nb)
-    panel.iconBorder:SetBackdropBorderColor(nr, ng, nb, 0.9)
+    panel.iconEdge:SetColorTexture(nr, ng, nb, 0.9)
     if res.balanced then
         panel.sub:SetText(res.max > 0 and "All reagents are evenly stocked." or "You have none of the reagents.")
-        panel.sub:SetTextColor(0.7, 0.7, 0.7)
+        panel.sub:SetTextColor(0.6, 0.6, 0.6)
     else
         panel.sub:SetText(("Limited by  |T%d:14:14:0:0:64:64:5:59:5:59|t %s%s|r  (%d of %d per craft)"):format(
             ItemIcon(res.limit.id), Hex(ORANGE), ItemName(res.limit.id), res.limit.have, res.limit.per))
-        panel.sub:SetTextColor(0.85, 0.85, 0.85)
+        panel.sub:SetTextColor(0.8, 0.8, 0.8)
     end
 
     local mc = res.max > 0 and GREEN or RED
     panel.max:SetText(res.max)
     panel.max:SetTextColor(mc[1], mc[2], mc[3])
-    panel.badge:SetBackdropBorderColor(mc[1], mc[2], mc[3], 0.7)
-    panel.badge:SetBackdropColor(mc[1] * 0.15, mc[2] * 0.15, mc[3] * 0.15, 1)
 
     if not panel.box:HasFocus() then panel.box:SetText(res.target) end
-    panel.auto.label:SetTextColor(res.manual and 1 or 0.5, res.manual and 0.82 or 0.5, res.manual and 0 or 0.5)
     if res.manual then
+        panel.auto.label:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
         panel.planHint:SetText("custom amount")
     else
+        panel.auto.label:SetTextColor(0.4, 0.4, 0.4)
         panel.planHint:SetText(("auto: uses all %s"):format(ItemName(res.plenty.id)))
     end
 
     local width = panel:GetWidth() - PAD * 2
-    local colW = (width - (COLS - 1) * 8) / COLS
-    local top = PAD + 38 + 16
+    local colW = (width - (COLS - 1) * COL_GAP) / COLS
+    local top = PAD + HEADER_ICON + 16
     local totalMissing = 0
     for i, x in ipairs(res.rows) do
         local r = GetRow(i)
         local col, line = (i - 1) % COLS, math.floor((i - 1) / COLS)
         r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", PAD + col * (colW + 8), -(top + line * ROW_H))
+        r:SetPoint("TOPLEFT", PAD + col * (colW + COL_GAP), -(top + line * ROW_H))
         r:SetWidth(colW)
-        r.itemID = x.id
-        r.data = x
-        r.icon:SetTexture(ItemIcon(x.id))
-        r.name:SetText(ItemName(x.id))
-
-        local isLimit = (x == res.limit) and not res.balanced
-        r.name:SetTextColor(isLimit and ORANGE[1] or 1, isLimit and ORANGE[2] or 1, isLimit and ORANGE[3] or 1)
-
-        if x.need > 0 then
-            r.count:SetText(("%d / %d"):format(x.have, x.need))
-            r.bar:SetValue(math.min(1, x.have / x.need))
-        else
-            r.count:SetText(("%d  (%d each)"):format(x.have, x.per))
-            r.bar:SetValue(x.have > 0 and 1 or 0)
-        end
-
-        if x.missing > 0 then
-            totalMissing = totalMissing + 1
-            r.bar:SetStatusBarColor(RED[1], RED[2], RED[3])
-            local sc = x.buy > 0 and RED or YELLOW
-            r.status:SetText(("need %d"):format(x.missing))
-            r.status:SetTextColor(sc[1], sc[2], sc[3])
-            local detail = DetailText(res, x)
-            r.detail:SetText(detail or "")
-            r.status:ClearAllPoints()
-            if detail then
-                r.status:SetPoint("TOPRIGHT", -8, -3)
-            else
-                r.status:SetPoint("RIGHT", -8, 0)
-            end
-            r.status:Show(); r.detail:Show(); r.check:Hide()
-        else
-            r.bar:SetStatusBarColor(GREEN[1], GREEN[2], GREEN[3])
-            r.status:Hide(); r.detail:Hide(); r.check:Show()
-        end
+        if FillRow(r, res, x) then totalMissing = totalMissing + 1 end
         r:Show()
     end
     for i = #res.rows + 1, #rowsPool do rowsPool[i]:Hide() end
 
-    local lines = math.ceil(#res.rows / COLS)
-    local bottom = top + lines * ROW_H
+    local bottom = top + math.ceil(#res.rows / COLS) * ROW_H
 
     if res.target > 0 then
         if totalMissing == 0 then
@@ -541,8 +576,8 @@ Refresh = function()
         panel.summary:SetText("Set a plan amount to see what you need.")
     end
     panel.summary:ClearAllPoints()
-    panel.summary:SetPoint("TOPLEFT", PAD, -(bottom + 2))
-    panel:SetHeight(bottom + 2 + 14 + PAD - 4)
+    panel.summary:SetPoint("TOPLEFT", PAD, -(bottom + 4))
+    panel:SetHeight(bottom + 4 + 14 + PAD - 2)
     panel:Show()
 end
 

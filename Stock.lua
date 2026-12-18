@@ -134,14 +134,19 @@ function ns.UnitPrice(ids)
     return best
 end
 
+local GOLD_ICON = "|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t"
+local SILVER_ICON = "|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t"
+local COPPER_ICON = "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t"
+
 function ns.FormatMoney(copper)
+    copper = math.floor(copper + 0.5)
     local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
     if g > 0 then
-        return s > 0 and ("%d|cffffd100g|r %d|cffc7c7cfs|r"):format(g, s) or ("%d|cffffd100g|r"):format(g)
+        return s > 0 and (g .. GOLD_ICON .. " " .. s .. SILVER_ICON) or (g .. GOLD_ICON)
     elseif s > 0 then
-        return c > 0 and ("%d|cffc7c7cfs|r %d|cffeda55fc|r"):format(s, c) or ("%d|cffc7c7cfs|r"):format(s)
+        return c > 0 and (s .. SILVER_ICON .. " " .. c .. COPPER_ICON) or (s .. SILVER_ICON)
     end
-    return ("%d|cffeda55fc|r"):format(c)
+    return c .. COPPER_ICON
 end
 
 function ns.WatchStock(onChange)
