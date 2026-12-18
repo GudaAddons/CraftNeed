@@ -209,6 +209,71 @@ local function Solid(parent, layer, r, g, b, a, sublevel)
     return t
 end
 
+local THEMES = {
+    minimal = {
+        bg = { color = { 0.03, 0.03, 0.04, 0.92 } },
+        accent = true,
+        divider = { color = { 1, 1, 1, 0.06 }, height = 1 },
+        hover = { color = { 1, 1, 1, 0.04 } },
+        track = { 1, 1, 1, 0.06 },
+        nameFont = "GameFontHighlight",
+        numberFont = NumberFont,
+        smallFont = SmallFont,
+    },
+    blizzard = {
+        border = "ButtonFrameTemplateNoPortrait",
+        titleBar = 22,
+        bg = { atlas = "Profession-Background-Overview", file = "Interface\\FrameGeneral\\UI-Background-Rock" },
+        divider = { atlas = "Options_HorizontalDivider", tint = GOLD, color = { GOLD[1], GOLD[2], GOLD[3], 0.4 }, height = 2 },
+        hover = { atlas = "Professions_Recipe_Hover", alpha = 0.5, color = { 1, 1, 1, 0.06 } },
+        slot = { bg = "Professions-Slot-bg", frame = "Professions-Slot-Frame" },
+        track = { 0, 0, 0, 0.5 },
+        nameFont = "GameFontHighlight_NoShadow",
+        numberFont = "Number14FontWhite",
+        smallFont = "GameFontHighlightSmall",
+    },
+}
+local DEFAULT_THEME = "blizzard"
+
+local function ThemeName()
+    local name = CraftNeedDB and CraftNeedDB.theme
+    return THEMES[name] and name or DEFAULT_THEME
+end
+
+local function Theme()
+    return THEMES[ThemeName()]
+end
+
+local function HasAtlas(name)
+    return name ~= nil and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
+end
+
+local function Font(spec)
+    if type(spec) == "string" then return _G[spec] or GameFontHighlightSmall end
+    return spec
+end
+
+local function Paint(texture, spec)
+    texture:SetHorizTile(false)
+    texture:SetVertTile(false)
+    if HasAtlas(spec.atlas) then
+        texture:SetAtlas(spec.atlas)
+    elseif spec.file then
+        texture:SetTexture(spec.file, "REPEAT", "REPEAT")
+        texture:SetHorizTile(true)
+        texture:SetVertTile(true)
+    else
+        local c = spec.color or { 0, 0, 0, 0 }
+        texture:SetColorTexture(c[1], c[2], c[3], c[4])
+        texture:SetVertexColor(1, 1, 1)
+        texture:SetAlpha(1)
+        return
+    end
+    local tint = spec.tint
+    texture:SetVertexColor(tint and tint[1] or 1, tint and tint[2] or 1, tint and tint[3] or 1)
+    texture:SetAlpha(spec.alpha or 1)
+end
+
 local function ArrowButton(parent, pointsLeft)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(16, 16)
@@ -315,13 +380,49 @@ local function SetTarget(n)
     Refresh()
 end
 
+local function ApplyRowTheme(r, t)
+    Paint(r.hover, t.hover)
+    r.track:SetColorTexture(t.track[1], t.track[2], t.track[3], t.track[4])
+
+    r.name:SetFontObject(Font(t.nameFont))
+    r.status:SetFontObject(Font(t.numberFont))
+    r.statusLabel:SetFontObject(Font(t.smallFont))
+    r.statusLabel:SetTextColor(0.5, 0.5, 0.5)
+    r.detail:SetFontObject(Font(t.smallFont))
+    r.detail:SetTextColor(0.65, 0.65, 0.65)
+    r.count:SetFontObject(Font(t.smallFont))
+    r.count:SetTextColor(0.8, 0.8, 0.8)
+
+    local slot = t.slot and HasAtlas(t.slot.bg) and HasAtlas(t.slot.frame) and t.slot
+    r.slot = slot
+    if slot then r.slotBg:SetAtlas(slot.bg) end
+    r.slotBg:SetShown(slot)
+    r.slotFrame:SetShown(slot)
+    r.iconEdge:SetShown(not slot)
+end
+
+local function SetSlotQuality(r, itemID)
+    local quality = C_Item.GetItemQualityByID(itemID)
+    local getData = ColorManager and ColorManager.GetAtlasDataForProfessionsItemQuality
+    local ok, data = false, nil
+    if quality and getData then ok, data = pcall(getData, quality) end
+    if ok and data and HasAtlas(data.atlas) then
+        r.slotFrame:SetAtlas(data.atlas)
+        local c = data.overrideColor
+        r.slotFrame:SetVertexColor(c and c.r or 1, c and c.g or 1, c and c.b or 1)
+    else
+        r.slotFrame:SetAtlas(r.slot.frame)
+        r.slotFrame:SetVertexColor(QualityRGB(itemID))
+    end
+end
+
 local function GetRow(i)
     if rowsPool[i] then return rowsPool[i] end
     local r = CreateFrame("Button", nil, panel)
     r:SetHeight(ROW_H - 4)
 
-    local hover = Solid(r, "HIGHLIGHT", 1, 1, 1, 0.04)
-    hover:SetAllPoints()
+    r.hover = r:CreateTexture(nil, "HIGHLIGHT")
+    r.hover:SetAllPoints()
 
     r.icon = r:CreateTexture(nil, "ARTWORK")
     r.icon:SetSize(ICON, ICON)
@@ -330,21 +431,22 @@ local function GetRow(i)
     r.iconEdge = r:CreateTexture(nil, "BORDER")
     r.iconEdge:SetPoint("TOPLEFT", r.icon, -1, 1)
     r.iconEdge:SetPoint("BOTTOMRIGHT", r.icon, 1, -1)
+    r.slotBg = r:CreateTexture(nil, "BACKGROUND", nil, 2)
+    r.slotBg:SetPoint("TOPLEFT", r.icon, -3, 3)
+    r.slotBg:SetPoint("BOTTOMRIGHT", r.icon, 3, -3)
+    r.slotFrame = r:CreateTexture(nil, "OVERLAY")
+    r.slotFrame:SetPoint("TOPLEFT", r.icon, -4, 4)
+    r.slotFrame:SetPoint("BOTTOMRIGHT", r.icon, 4, -4)
 
     r.status = r:CreateFontString(nil, "OVERLAY")
-    r.status:SetFontObject(NumberFont)
     r.status:SetJustifyH("RIGHT")
 
     r.statusLabel = r:CreateFontString(nil, "OVERLAY")
-    r.statusLabel:SetFontObject(SmallFont)
     r.statusLabel:SetPoint("BOTTOMRIGHT", r.status, "BOTTOMLEFT", -4, 1)
-    r.statusLabel:SetTextColor(0.5, 0.5, 0.5)
 
     r.detail = r:CreateFontString(nil, "OVERLAY")
-    r.detail:SetFontObject(SmallFont)
     r.detail:SetPoint("TOPRIGHT", r.status, "BOTTOMRIGHT", 0, -3)
     r.detail:SetJustifyH("RIGHT")
-    r.detail:SetTextColor(0.65, 0.65, 0.65)
 
     r.check = r:CreateTexture(nil, "OVERLAY")
     r.check:SetSize(14, 14)
@@ -352,18 +454,16 @@ local function GetRow(i)
     r.check:SetTexture(CHECK)
 
     r.count = r:CreateFontString(nil, "OVERLAY")
-    r.count:SetFontObject(SmallFont)
     r.count:SetPoint("TOPRIGHT", r, "TOPRIGHT", -STATUS_W, -6)
     r.count:SetJustifyH("RIGHT")
-    r.count:SetTextColor(0.8, 0.8, 0.8)
 
-    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    r.name = r:CreateFontString(nil, "OVERLAY")
     r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
     r.name:SetPoint("RIGHT", r.count, "LEFT", -6, 0)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
 
-    r.track = Solid(r, "BACKGROUND", 1, 1, 1, 0.06)
+    r.track = r:CreateTexture(nil, "BACKGROUND")
     r.track:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, -3)
     r.track:SetPoint("RIGHT", r, "RIGHT", -STATUS_W, 0)
     r.track:SetHeight(2)
@@ -398,8 +498,47 @@ local function GetRow(i)
         end
     end)
 
+    ApplyRowTheme(r, Theme())
     rowsPool[i] = r
     return r
+end
+
+local function ApplyTheme()
+    local t = Theme()
+
+    Paint(panel.bg, t.bg)
+    panel.bg:ClearAllPoints()
+    local inset = t.border and 3 or 0
+    panel.bg:SetPoint("TOPLEFT", inset, -inset)
+    panel.bg:SetPoint("BOTTOMRIGHT", -inset, inset)
+    panel.accent:SetShown(t.accent)
+    local titleBar = t.titleBar or 0
+    panel.header:ClearAllPoints()
+    panel.header:SetPoint("TOPLEFT", 0, -titleBar)
+    panel.header:SetPoint("TOPRIGHT", 0, -titleBar)
+    panel.summary:SetJustifyH(t.titleBar and "CENTER" or "LEFT")
+
+    if t.border and not panel.border and NineSliceUtil and NineSliceUtil.ApplyLayoutByName then
+        local border = CreateFrame("Frame", nil, panel, "NineSlicePanelTemplate")
+        border:SetAllPoints()
+        border:SetFrameLevel(panel:GetFrameLevel())
+        if pcall(NineSliceUtil.ApplyLayoutByName, border, t.border) then panel.border = border else border:Hide() end
+    end
+    if panel.border then panel.border:SetShown(t.border ~= nil) end
+
+    Paint(panel.divider, t.divider)
+    panel.divider:SetHeight(t.divider.height)
+
+    local small = Font(t.smallFont)
+    for _, label in ipairs({ panel.maxLabel, panel.planLabel, panel.planHint }) do
+        label:SetFontObject(small)
+        label:SetTextColor(0.5, 0.5, 0.5)
+    end
+    panel.auto.label:SetFontObject(small)
+    panel.summary:SetFontObject(small)
+    panel.summary:SetTextColor(0.8, 0.8, 0.8)
+
+    for _, r in ipairs(rowsPool) do ApplyRowTheme(r, t) end
 end
 
 local function Build()
@@ -409,11 +548,11 @@ local function Build()
     panel:SetHeight(100)
     panel:SetFrameStrata(ProfessionsFrame:GetFrameStrata())
 
-    Solid(panel, "BACKGROUND", 0.03, 0.03, 0.04, 0.92):SetAllPoints()
-    local accent = Solid(panel, "BORDER", GOLD[1], GOLD[2], GOLD[3], 0.8)
-    accent:SetPoint("TOPLEFT")
-    accent:SetPoint("TOPRIGHT")
-    accent:SetHeight(1)
+    panel.bg = panel:CreateTexture(nil, "BACKGROUND")
+    panel.accent = Solid(panel, "BORDER", GOLD[1], GOLD[2], GOLD[3], 0.8)
+    panel.accent:SetPoint("TOPLEFT")
+    panel.accent:SetPoint("TOPRIGHT")
+    panel.accent:SetHeight(1)
 
     local fade = panel:CreateAnimationGroup()
     local alpha = fade:CreateAnimation("Alpha")
@@ -421,40 +560,42 @@ local function Build()
     alpha:SetToAlpha(1)
     alpha:SetDuration(0.15)
 
-    panel.iconEdge = panel:CreateTexture(nil, "BORDER")
+    local header = CreateFrame("Frame", nil, panel)
+    header:SetHeight(PAD * 2 + HEADER_ICON)
+    panel.header = header
+
+    panel.iconEdge = header:CreateTexture(nil, "BORDER")
     panel.iconEdge:SetSize(HEADER_ICON + 2, HEADER_ICON + 2)
     panel.iconEdge:SetPoint("TOPLEFT", PAD + CHEVRON_W - 1, -PAD + 1)
-    panel.icon = panel:CreateTexture(nil, "ARTWORK")
+    panel.icon = header:CreateTexture(nil, "ARTWORK")
     panel.icon:SetSize(HEADER_ICON, HEADER_ICON)
     panel.icon:SetPoint("TOPLEFT", PAD + CHEVRON_W, -PAD)
     panel.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    panel.title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     panel.title:SetPoint("TOPLEFT", panel.icon, "TOPRIGHT", 10, -2)
     panel.title:SetJustifyH("LEFT")
 
-    panel.sub = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.sub = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.sub:SetPoint("TOPLEFT", panel.title, "BOTTOMLEFT", 0, -5)
     panel.sub:SetJustifyH("LEFT")
 
-    panel.max = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    panel.max = header:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     panel.max:SetPoint("TOPRIGHT", -PAD - 4, -PAD + 2)
     panel.max:SetJustifyH("RIGHT")
-    local maxLabel = panel:CreateFontString(nil, "OVERLAY")
-    maxLabel:SetFontObject(SmallFont)
-    maxLabel:SetTextColor(0.5, 0.5, 0.5)
+    local maxLabel = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.maxLabel = maxLabel
     maxLabel:SetPoint("TOPRIGHT", panel.max, "BOTTOMRIGHT", 0, -1)
     maxLabel:SetText("can make")
 
-    local plan = CreateFrame("Frame", nil, panel)
+    local plan = CreateFrame("Frame", nil, header)
     plan:SetSize(170, HEADER_ICON)
     plan:SetPoint("TOPRIGHT", -PAD - 90, -PAD)
 
     local auto = CreateFrame("Button", nil, plan)
     auto:SetSize(30, 16)
     auto:SetPoint("TOPRIGHT", 0, -2)
-    auto.label = auto:CreateFontString(nil, "OVERLAY")
-    auto.label:SetFontObject(SmallFont)
+    auto.label = auto:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     auto.label:SetPoint("RIGHT")
     auto.label:SetText("auto")
     auto:SetScript("OnClick", function() SetTarget(nil) end)
@@ -482,9 +623,8 @@ local function Build()
     local prevButton = ArrowButton(plan, true)
     prevButton:SetPoint("RIGHT", box, "LEFT", -2, 0)
 
-    local planLabel = plan:CreateFontString(nil, "OVERLAY")
-    planLabel:SetFontObject(SmallFont)
-    planLabel:SetTextColor(0.5, 0.5, 0.5)
+    local planLabel = plan:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.planLabel = planLabel
     planLabel:SetPoint("RIGHT", prevButton, "LEFT", -6, 0)
     planLabel:SetText("plan")
 
@@ -496,12 +636,10 @@ local function Build()
     prevButton:SetScript("OnClick", function() Step(-1) end)
 
     panel.planHint = plan:CreateFontString(nil, "OVERLAY")
-    panel.planHint:SetFontObject(SmallFont)
-    panel.planHint:SetTextColor(0.5, 0.5, 0.5)
     panel.planHint:SetPoint("BOTTOMRIGHT", 0, 0)
     panel.planHint:SetJustifyH("RIGHT")
 
-    local toggle = CreateFrame("Button", nil, panel)
+    local toggle = CreateFrame("Button", nil, header)
     toggle:SetPoint("TOPLEFT")
     toggle:SetPoint("TOPRIGHT", plan, "TOPLEFT", -8, PAD)
     toggle:SetHeight(PAD * 2 + HEADER_ICON)
@@ -519,15 +657,12 @@ local function Build()
         Refresh()
     end)
 
-    panel.divider = Solid(panel, "BORDER", 1, 1, 1, 0.06)
+    panel.divider = header:CreateTexture(nil, "BORDER")
     panel.divider:SetPoint("TOPLEFT", PAD, -(PAD + HEADER_ICON + 8))
     panel.divider:SetPoint("TOPRIGHT", -PAD, -(PAD + HEADER_ICON + 8))
-    panel.divider:SetHeight(1)
 
     panel.summary = panel:CreateFontString(nil, "OVERLAY")
-    panel.summary:SetFontObject(SmallFont)
     panel.summary:SetJustifyH("LEFT")
-    panel.summary:SetTextColor(0.8, 0.8, 0.8)
 
     panel:SetScript("OnShow", function(self)
         fade:Play()
@@ -539,6 +674,7 @@ local function Build()
         if event == "GET_ITEM_INFO_RECEIVED" and not (success and UsesItem(itemID)) then return end
         QueueRefresh()
     end)
+    ApplyTheme()
     panel:Hide()
 end
 
@@ -546,7 +682,11 @@ local function FillRow(r, res, x)
     r.itemID = x.id
     r.data = x
     r.icon:SetTexture(ItemIcon(x.id))
-    r.iconEdge:SetColorTexture(QualityRGB(x.id))
+    if r.slot then
+        SetSlotQuality(r, x.id)
+    else
+        r.iconEdge:SetColorTexture(QualityRGB(x.id))
+    end
     r.name:SetText(ItemName(x.id))
 
     local isLimit = (x == res.limit) and not res.balanced
@@ -561,7 +701,8 @@ local function FillRow(r, res, x)
     if x.buy > 0 then
         r.track:SetColorTexture(RED[1], RED[2], RED[3], 0.25)
     else
-        r.track:SetColorTexture(1, 1, 1, 0.06)
+        local track = Theme().track
+        r.track:SetColorTexture(track[1], track[2], track[3], track[4])
     end
 
     if x.missing == 0 then
@@ -629,13 +770,15 @@ Refresh = function()
         panel.planHint:SetText(("auto: uses all %s"):format(ItemName(res.plenty.id)))
     end
 
+    local theme = Theme()
+    local titleBar = theme.titleBar or 0
     local collapsed = CraftNeedDB and CraftNeedDB.collapsed
     panel.chevron:SetRotation(collapsed and 0 or -math.pi / 2)
     if collapsed then
         for _, r in ipairs(rowsPool) do r:Hide() end
         panel.divider:Hide()
         panel.summary:Hide()
-        panel:SetHeight(PAD * 2 + HEADER_ICON)
+        panel:SetHeight(titleBar + PAD * 2 + HEADER_ICON)
         panel:Show()
         return
     end
@@ -644,7 +787,7 @@ Refresh = function()
 
     local width = panel:GetWidth() - PAD * 2
     local colW = (width - (COLS - 1) * COL_GAP) / COLS
-    local top = PAD + HEADER_ICON + 16
+    local top = titleBar + PAD + HEADER_ICON + 16
     local totalMissing = 0
     for i, x in ipairs(res.rows) do
         local r = GetRow(i)
@@ -673,8 +816,13 @@ Refresh = function()
         panel.summary:SetText("Set a plan amount to see what you need.")
     end
     panel.summary:ClearAllPoints()
-    panel.summary:SetPoint("TOPLEFT", PAD, -(bottom + 4))
-    panel:SetHeight(bottom + 4 + 14 + PAD - 2)
+    if theme.titleBar then
+        panel.summary:SetPoint("CENTER", panel, "TOP", 0, -titleBar / 2 - 1)
+        panel:SetHeight(bottom + PAD - 2)
+    else
+        panel.summary:SetPoint("TOPLEFT", PAD, -(bottom + 4))
+        panel:SetHeight(bottom + 4 + 14 + PAD - 2)
+    end
     panel:Show()
 end
 
@@ -711,6 +859,22 @@ SLASH_CRAFTNEED2 = "/craftneed"
 SlashCmdList.CRAFTNEED = function(msg)
     if msg and msg:lower():match("^%s*version") then
         print("|cff33ff99CraftNeed|r: version " .. VERSION)
+        return
+    end
+    local themeArg = msg and msg:lower():match("^%s*theme%s*(%a*)")
+    if themeArg then
+        if THEMES[themeArg] then
+            CraftNeedDB = CraftNeedDB or {}
+            CraftNeedDB.theme = themeArg
+            if panel then
+                ApplyTheme()
+                Refresh()
+            end
+        elseif themeArg ~= "" then
+            print("|cff33ff99CraftNeed|r: unknown theme. Use /need theme blizzard or /need theme minimal.")
+            return
+        end
+        print("|cff33ff99CraftNeed|r: theme " .. ThemeName())
         return
     end
     local recipeID = CurrentRecipeID()
