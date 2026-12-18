@@ -303,6 +303,20 @@ local function ArrowButton(parent, pointsLeft)
     return b
 end
 
+local COLLAPSE_ART = { [true] = "RedButton-Expand", [false] = "RedButton-Condense" }
+
+local function SetCollapseArt(button, collapsed)
+    local atlas = COLLAPSE_ART[collapsed]
+    if HasAtlas(atlas) then
+        button:SetNormalAtlas(atlas)
+        button:SetPushedAtlas(HasAtlas(atlas .. "-pressed") and atlas .. "-pressed" or atlas)
+        if HasAtlas("RedButton-Highlight") then button:SetHighlightAtlas("RedButton-Highlight", "ADD") end
+    else
+        button:SetNormalTexture(ARROW)
+        button:GetNormalTexture():SetRotation(collapsed and 0 or -math.pi / 2)
+    end
+end
+
 local function LayoutSegments(r)
     local offset = 0
     for i, seg in ipairs(r.segs) do
@@ -385,6 +399,12 @@ local function CurrentRecipeID()
     return info and info.recipeID
 end
 
+local function ToggleCollapsed()
+    CraftNeedDB = CraftNeedDB or {}
+    CraftNeedDB.collapsed = not CraftNeedDB.collapsed
+    Refresh()
+end
+
 local function SetTarget(n)
     local id = CurrentRecipeID()
     if n and n >= 0 and id then
@@ -435,6 +455,9 @@ local function GetRow(i)
     if rowsPool[i] then return rowsPool[i] end
     local r = CreateFrame("Button", nil, panel)
     r:SetHeight(ROW_H - 4)
+    r:SetFrameLevel(panel:GetFrameLevel() + 5)
+    r:EnableMouse(true)
+    r:RegisterForClicks("LeftButtonUp")
 
     r.hover = r:CreateTexture(nil, "HIGHLIGHT")
     r.hover:SetAllPoints()
@@ -527,6 +550,15 @@ local function ApplyTheme()
     panel.bg:SetPoint("TOPLEFT", inset, -inset)
     panel.bg:SetPoint("BOTTOMRIGHT", -inset, inset)
     panel.accent:SetShown(t.accent)
+
+    local iconX = PAD + (t.titleBar and 0 or CHEVRON_W)
+    panel.icon:ClearAllPoints()
+    panel.icon:SetPoint("TOPLEFT", iconX, -PAD)
+    panel.iconEdge:ClearAllPoints()
+    panel.iconEdge:SetPoint("TOPLEFT", iconX - 1, -PAD + 1)
+    panel.chevron:SetShown(not t.titleBar)
+    panel.titleToggle:SetShown(t.titleBar ~= nil)
+    panel.titleToggle:SetHeight(t.titleBar or 1)
     local titleBar = t.titleBar or 0
     panel.header:ClearAllPoints()
     panel.header:SetPoint("TOPLEFT", 0, -titleBar)
@@ -537,6 +569,7 @@ local function ApplyTheme()
         local border = CreateFrame("Frame", nil, panel, "NineSlicePanelTemplate")
         border:SetAllPoints()
         border:SetFrameLevel(panel:GetFrameLevel())
+        border:EnableMouse(false)
         if pcall(NineSliceUtil.ApplyLayoutByName, border, t.border) then panel.border = border else border:Hide() end
     end
     if panel.border then panel.border:SetShown(t.border ~= nil) end
@@ -581,10 +614,8 @@ local function Build()
 
     panel.iconEdge = header:CreateTexture(nil, "BORDER")
     panel.iconEdge:SetSize(HEADER_ICON + 2, HEADER_ICON + 2)
-    panel.iconEdge:SetPoint("TOPLEFT", PAD + CHEVRON_W - 1, -PAD + 1)
     panel.icon = header:CreateTexture(nil, "ARTWORK")
     panel.icon:SetSize(HEADER_ICON, HEADER_ICON)
-    panel.icon:SetPoint("TOPLEFT", PAD + CHEVRON_W, -PAD)
     panel.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     panel.title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -666,11 +697,20 @@ local function Build()
     panel.chevron:SetAlpha(0.6)
     toggle:SetScript("OnEnter", function() panel.chevron:SetAlpha(1) end)
     toggle:SetScript("OnLeave", function() panel.chevron:SetAlpha(0.6) end)
-    toggle:SetScript("OnClick", function()
-        CraftNeedDB = CraftNeedDB or {}
-        CraftNeedDB.collapsed = not CraftNeedDB.collapsed
-        Refresh()
-    end)
+    toggle:SetScript("OnClick", ToggleCollapsed)
+
+    local titleToggle = CreateFrame("Button", nil, panel)
+    titleToggle:SetPoint("TOPLEFT")
+    titleToggle:SetPoint("TOPRIGHT")
+    titleToggle:SetFrameLevel(panel:GetFrameLevel() + 5)
+    titleToggle:SetScript("OnClick", ToggleCollapsed)
+    panel.titleToggle = titleToggle
+
+    local collapseButton = CreateFrame("Button", nil, titleToggle)
+    collapseButton:SetSize(20, 20)
+    collapseButton:SetPoint("RIGHT", -6, 0)
+    collapseButton:SetScript("OnClick", ToggleCollapsed)
+    panel.collapseButton = collapseButton
 
     panel.divider = header:CreateTexture(nil, "BORDER")
     panel.divider:SetPoint("TOPLEFT", PAD, -(PAD + HEADER_ICON + 8))
@@ -788,6 +828,7 @@ Refresh = function()
     local titleBar = theme.titleBar or 0
     local collapsed = CraftNeedDB and CraftNeedDB.collapsed
     panel.chevron:SetRotation(collapsed and 0 or -math.pi / 2)
+    if theme.titleBar then SetCollapseArt(panel.collapseButton, collapsed) end
     panel.summary:SetText(SummaryText(res))
     panel.summary:ClearAllPoints()
     if theme.titleBar then
