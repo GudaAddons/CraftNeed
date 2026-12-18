@@ -11,6 +11,14 @@ local ICON, HEADER_ICON = 22, 38
 local ARROW = "Interface\\ChatFrame\\ChatFrameExpandArrow"
 local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
 
+local THIN = "Fonts\\ARIALN.TTF"
+local NumberFont = CreateFont("CraftNeedNumberFont")
+NumberFont:SetFont(THIN, 15, "")
+NumberFont:SetShadowOffset(1, -1)
+local SmallFont = CreateFont("CraftNeedSmallFont")
+SmallFont:SetFont(THIN, 12, "")
+SmallFont:SetShadowOffset(1, -1)
+
 local GOLD = { 1, 0.82, 0 }
 local GREEN = { 0.25, 0.85, 0.35 }
 local RED = { 0.95, 0.3, 0.25 }
@@ -323,10 +331,18 @@ local function GetRow(i)
     r.iconEdge:SetPoint("TOPLEFT", r.icon, -1, 1)
     r.iconEdge:SetPoint("BOTTOMRIGHT", r.icon, 1, -1)
 
-    r.status = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    r.status = r:CreateFontString(nil, "OVERLAY")
+    r.status:SetFontObject(NumberFont)
     r.status:SetJustifyH("RIGHT")
 
-    r.detail = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.statusLabel = r:CreateFontString(nil, "OVERLAY")
+    r.statusLabel:SetFontObject(SmallFont)
+    r.statusLabel:SetPoint("BOTTOMRIGHT", r.status, "BOTTOMLEFT", -4, 1)
+    r.statusLabel:SetTextColor(0.5, 0.5, 0.5)
+    r.statusLabel:SetText("need")
+
+    r.detail = r:CreateFontString(nil, "OVERLAY")
+    r.detail:SetFontObject(SmallFont)
     r.detail:SetPoint("BOTTOMRIGHT", -8, 6)
     r.detail:SetJustifyH("RIGHT")
     r.detail:SetTextColor(0.65, 0.65, 0.65)
@@ -336,9 +352,11 @@ local function GetRow(i)
     r.check:SetPoint("RIGHT", -8, 1)
     r.check:SetTexture(CHECK)
 
-    r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.count = r:CreateFontString(nil, "OVERLAY")
+    r.count:SetFontObject(SmallFont)
     r.count:SetPoint("TOPRIGHT", r, "TOPRIGHT", -STATUS_W, -6)
     r.count:SetJustifyH("RIGHT")
+    r.count:SetTextColor(0.8, 0.8, 0.8)
 
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
@@ -423,7 +441,9 @@ local function Build()
     panel.max = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     panel.max:SetPoint("TOPRIGHT", -PAD - 4, -PAD + 2)
     panel.max:SetJustifyH("RIGHT")
-    local maxLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    local maxLabel = panel:CreateFontString(nil, "OVERLAY")
+    maxLabel:SetFontObject(SmallFont)
+    maxLabel:SetTextColor(0.5, 0.5, 0.5)
     maxLabel:SetPoint("TOPRIGHT", panel.max, "BOTTOMRIGHT", 0, -1)
     maxLabel:SetText("can make")
 
@@ -434,7 +454,8 @@ local function Build()
     local auto = CreateFrame("Button", nil, plan)
     auto:SetSize(30, 16)
     auto:SetPoint("TOPRIGHT", 0, -2)
-    auto.label = auto:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    auto.label = auto:CreateFontString(nil, "OVERLAY")
+    auto.label:SetFontObject(SmallFont)
     auto.label:SetPoint("RIGHT")
     auto.label:SetText("auto")
     auto:SetScript("OnClick", function() SetTarget(nil) end)
@@ -462,7 +483,9 @@ local function Build()
     local prevButton = ArrowButton(plan, true)
     prevButton:SetPoint("RIGHT", box, "LEFT", -2, 0)
 
-    local planLabel = plan:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    local planLabel = plan:CreateFontString(nil, "OVERLAY")
+    planLabel:SetFontObject(SmallFont)
+    planLabel:SetTextColor(0.5, 0.5, 0.5)
     planLabel:SetPoint("RIGHT", prevButton, "LEFT", -6, 0)
     planLabel:SetText("plan")
 
@@ -473,7 +496,9 @@ local function Build()
     nextButton:SetScript("OnClick", function() Step(1) end)
     prevButton:SetScript("OnClick", function() Step(-1) end)
 
-    panel.planHint = plan:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    panel.planHint = plan:CreateFontString(nil, "OVERLAY")
+    panel.planHint:SetFontObject(SmallFont)
+    panel.planHint:SetTextColor(0.5, 0.5, 0.5)
     panel.planHint:SetPoint("BOTTOMRIGHT", 0, 0)
     panel.planHint:SetJustifyH("RIGHT")
 
@@ -482,7 +507,8 @@ local function Build()
     divider:SetPoint("TOPRIGHT", -PAD, -(PAD + HEADER_ICON + 8))
     divider:SetHeight(1)
 
-    panel.summary = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    panel.summary = panel:CreateFontString(nil, "OVERLAY")
+    panel.summary:SetFontObject(SmallFont)
     panel.summary:SetJustifyH("LEFT")
     panel.summary:SetTextColor(0.8, 0.8, 0.8)
 
@@ -522,13 +548,13 @@ local function FillRow(r, res, x)
     end
 
     if x.missing == 0 then
-        r.status:Hide(); r.detail:Hide(); r.check:Show()
+        r.status:Hide(); r.statusLabel:Hide(); r.detail:Hide(); r.check:Show()
         r:SetAlpha(0.5)
         return false
     end
 
     local c = x.buy > 0 and RED or YELLOW
-    r.status:SetText(("need %d"):format(x.missing))
+    r.status:SetText(x.missing)
     r.status:SetTextColor(c[1], c[2], c[3])
     local detail = DetailText(res, x)
     r.detail:SetText(detail or "")
@@ -538,7 +564,7 @@ local function FillRow(r, res, x)
     else
         r.status:SetPoint("RIGHT", -8, 1)
     end
-    r.status:Show(); r.detail:Show(); r.check:Hide()
+    r.status:Show(); r.statusLabel:Show(); r.detail:Show(); r.check:Hide()
     r:SetAlpha(1)
     return true
 end
