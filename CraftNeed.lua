@@ -8,7 +8,6 @@ local manualTarget, manualRecipe
 
 local PAD, ROW_H, COLS, COL_GAP, STATUS_W = 12, 34, 2, 16, 180
 local ICON, HEADER_ICON = 22, 38
-local WHITE = "Interface\\Buttons\\WHITE8x8"
 local ARROW = "Interface\\ChatFrame\\ChatFrameExpandArrow"
 local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
 
@@ -17,6 +16,9 @@ local GREEN = { 0.25, 0.85, 0.35 }
 local RED = { 0.95, 0.3, 0.25 }
 local ORANGE = { 1, 0.55, 0.2 }
 local YELLOW = { 1, 0.85, 0.3 }
+local BLUE = { 0.3, 0.6, 1 }
+local PURPLE = { 0.7, 0.45, 1 }
+local SEGMENT_COLORS = { GREEN, BLUE, YELLOW, PURPLE }
 
 local DIFF = Enum.TradeskillRelativeDifficulty or { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
 local DIFFICULTY_COLORS = {
@@ -87,15 +89,19 @@ local function Analyze(recipeID, target)
     for _, slot in ipairs(s.reagentSlotSchematics) do
         local per = slot.quantityRequired or 0
         if slot.required ~= false and per > 0 and slot.reagents and #slot.reagents > 0 then
-            local have, ids = 0, {}
+            local have, bags, ids = 0, 0, {}
             for _, r in ipairs(slot.reagents) do
                 if r.itemID then
                     ids[#ids + 1] = r.itemID
                     have = have + (C_Item.GetItemCount(r.itemID, true) or 0)
+                    bags = bags + (C_Item.GetItemCount(r.itemID, false) or 0)
                 end
             end
             if #ids > 0 then
-                rows[#rows + 1] = { id = ids[1], ids = ids, have = have, per = per, n = math.floor(have / per) }
+                rows[#rows + 1] = {
+                    id = ids[1], ids = ids, have = have, bags = bags, bank = math.max(0, have - bags),
+                    per = per, n = math.floor(have / per),
+                }
             end
         end
     end
@@ -209,19 +215,48 @@ local function ArrowButton(parent, pointsLeft)
     return b
 end
 
-local function SmoothSet(bar, value)
-    bar.target = value
-    if bar:GetScript("OnUpdate") then return end
-    bar:SetScript("OnUpdate", function(self, elapsed)
-        local current = self:GetValue()
-        local diff = self.target - current
-        if math.abs(diff) < 0.005 then
-            self:SetValue(self.target)
-            self:SetScript("OnUpdate", nil)
+local function LayoutSegments(r)
+    local offset = 0
+    for i, seg in ipairs(r.segs) do
+        local w = (r.trackWidth or 0) * r.shown[i]
+        if w >= 0.5 then
+            seg:SetPoint("TOPLEFT", r.track, "TOPLEFT", offset, 0)
+            seg:SetWidth(w)
+            seg:Show()
         else
-            self:SetValue(current + diff * math.min(1, elapsed * 12))
+            seg:Hide()
         end
-    end)
+        offset = offset + w
+    end
+end
+
+local function AnimateSegments(r, elapsed)
+    local step, done = math.min(1, elapsed * 12), true
+    for i = 1, #r.segs do
+        local diff = r.goal[i] - r.shown[i]
+        if math.abs(diff) < 0.003 then
+            r.shown[i] = r.goal[i]
+        else
+            r.shown[i] = r.shown[i] + diff * step
+            done = false
+        end
+    end
+    LayoutSegments(r)
+    if done then r:SetScript("OnUpdate", nil) end
+end
+
+local function SetSegments(r, total, ...)
+    local left = total
+    for i = 1, #r.segs do
+        local part = math.min(select(i, ...), left)
+        left = left - part
+        r.goal[i] = total > 0 and part / total or 0
+    end
+    if not r:GetScript("OnUpdate") then r:SetScript("OnUpdate", AnimateSegments) end
+end
+
+local function TooltipLine(label, count, color)
+    GameTooltip:AddDoubleLine(label, count, color[1], color[2], color[3], 1, 1, 1)
 end
 
 local function QualityRGB(itemID)
@@ -311,28 +346,30 @@ local function GetRow(i)
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
 
-    local track = Solid(r, "BACKGROUND", 1, 1, 1, 0.06)
-    track:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, -3)
-    track:SetPoint("RIGHT", r, "RIGHT", 0, 0)
-    track:SetHeight(2)
+    r.track = Solid(r, "BACKGROUND", 1, 1, 1, 0.06)
+    r.track:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, -3)
+    r.track:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+    r.track:SetHeight(2)
 
-    r.bar = CreateFrame("StatusBar", nil, r)
-    r.bar:SetStatusBarTexture(WHITE)
-    r.bar:SetAllPoints(track)
-    r.bar:SetMinMaxValues(0, 1)
-    r.bar:SetValue(0)
+    r.segs, r.shown, r.goal = {}, {}, {}
+    for i, c in ipairs(SEGMENT_COLORS) do
+        local seg = Solid(r, "ARTWORK", c[1], c[2], c[3], 1)
+        seg:SetHeight(2)
+        seg:Hide()
+        r.segs[i], r.shown[i], r.goal[i] = seg, 0, 0
+    end
 
     r:SetScript("OnEnter", function(self)
         if not self.itemID then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.itemID)
         local x = self.data
-        if x and x.elsewhere > 0 then
+        if x then
             GameTooltip:AddLine(" ")
-            if x.mail > 0 then GameTooltip:AddDoubleLine("Mail", x.mail, 1, 0.82, 0, 1, 1, 1) end
-            for _, alt in ipairs(x.alts) do
-                GameTooltip:AddDoubleLine(alt.name, alt.count, 1, 0.82, 0, 1, 1, 1)
-            end
+            TooltipLine("Bags", x.bags, GREEN)
+            if x.bank > 0 then TooltipLine("Bank", x.bank, BLUE) end
+            if x.mail > 0 then TooltipLine("Mail", x.mail, YELLOW) end
+            for _, alt in ipairs(x.alts or {}) do TooltipLine(alt.name, alt.count, PURPLE) end
         end
         GameTooltip:Show()
     end)
@@ -474,21 +511,23 @@ local function FillRow(r, res, x)
 
     if x.need > 0 then
         r.count:SetText(("%d / %d"):format(x.have, x.need))
-        SmoothSet(r.bar, math.min(1, x.have / x.need))
     else
         r.count:SetText(("%d  (%d each)"):format(x.have, x.per))
-        SmoothSet(r.bar, x.have > 0 and 1 or 0)
+    end
+    SetSegments(r, x.need > 0 and x.need or x.have, x.bags, x.bank, x.mail, x.elsewhere - x.mail)
+    if x.buy > 0 then
+        r.track:SetColorTexture(RED[1], RED[2], RED[3], 0.25)
+    else
+        r.track:SetColorTexture(1, 1, 1, 0.06)
     end
 
     if x.missing == 0 then
-        r.bar:SetStatusBarColor(GREEN[1], GREEN[2], GREEN[3])
         r.status:Hide(); r.detail:Hide(); r.check:Show()
         r:SetAlpha(0.5)
         return false
     end
 
     local c = x.buy > 0 and RED or YELLOW
-    r.bar:SetStatusBarColor(c[1], c[2], c[3])
     r.status:SetText(("need %d"):format(x.missing))
     r.status:SetTextColor(c[1], c[2], c[3])
     local detail = DetailText(res, x)
@@ -556,6 +595,7 @@ Refresh = function()
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", PAD + col * (colW + COL_GAP), -(top + line * ROW_H))
         r:SetWidth(colW)
+        r.trackWidth = colW - (4 + ICON + 8)
         if FillRow(r, res, x) then totalMissing = totalMissing + 1 end
         r:Show()
     end
