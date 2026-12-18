@@ -6,6 +6,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Note_01
 ## X-Category: Professions
 ## OptionalDeps: Auctionator, GudaBags, Syndicator, Bagnon
+## SavedVariables: CraftNeedDB
 
 Stock.lua
 CraftNeed.lua

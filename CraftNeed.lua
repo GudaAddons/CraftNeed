@@ -6,8 +6,8 @@ local VERSION = (tocVersion and not tocVersion:find("@", 1, true)) and tocVersio
 
 local manualTarget, manualRecipe
 
-local PAD, ROW_H, COLS, COL_GAP, STATUS_W = 12, 34, 2, 16, 180
-local ICON, HEADER_ICON = 22, 38
+local PAD, ROW_H, COLS, COL_GAP, STATUS_W = 12, 42, 2, 16, 180
+local ICON, HEADER_ICON, CHEVRON_W = 24, 38, 14
 local ARROW = "Interface\\ChatFrame\\ChatFrameExpandArrow"
 local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
 
@@ -343,7 +343,7 @@ local function GetRow(i)
 
     r.detail = r:CreateFontString(nil, "OVERLAY")
     r.detail:SetFontObject(SmallFont)
-    r.detail:SetPoint("BOTTOMRIGHT", -8, 6)
+    r.detail:SetPoint("TOPRIGHT", r.status, "BOTTOMRIGHT", 0, -3)
     r.detail:SetJustifyH("RIGHT")
     r.detail:SetTextColor(0.65, 0.65, 0.65)
 
@@ -366,7 +366,7 @@ local function GetRow(i)
 
     r.track = Solid(r, "BACKGROUND", 1, 1, 1, 0.06)
     r.track:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, -3)
-    r.track:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+    r.track:SetPoint("RIGHT", r, "RIGHT", -STATUS_W, 0)
     r.track:SetHeight(2)
 
     r.segs, r.shown, r.goal = {}, {}, {}
@@ -424,10 +424,10 @@ local function Build()
 
     panel.iconEdge = panel:CreateTexture(nil, "BORDER")
     panel.iconEdge:SetSize(HEADER_ICON + 2, HEADER_ICON + 2)
-    panel.iconEdge:SetPoint("TOPLEFT", PAD - 1, -PAD + 1)
+    panel.iconEdge:SetPoint("TOPLEFT", PAD + CHEVRON_W - 1, -PAD + 1)
     panel.icon = panel:CreateTexture(nil, "ARTWORK")
     panel.icon:SetSize(HEADER_ICON, HEADER_ICON)
-    panel.icon:SetPoint("TOPLEFT", PAD, -PAD)
+    panel.icon:SetPoint("TOPLEFT", PAD + CHEVRON_W, -PAD)
     panel.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     panel.title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -502,10 +502,28 @@ local function Build()
     panel.planHint:SetPoint("BOTTOMRIGHT", 0, 0)
     panel.planHint:SetJustifyH("RIGHT")
 
-    local divider = Solid(panel, "BORDER", 1, 1, 1, 0.06)
-    divider:SetPoint("TOPLEFT", PAD, -(PAD + HEADER_ICON + 8))
-    divider:SetPoint("TOPRIGHT", -PAD, -(PAD + HEADER_ICON + 8))
-    divider:SetHeight(1)
+    local toggle = CreateFrame("Button", nil, panel)
+    toggle:SetPoint("TOPLEFT")
+    toggle:SetPoint("TOPRIGHT", plan, "TOPLEFT", -8, PAD)
+    toggle:SetHeight(PAD * 2 + HEADER_ICON)
+    panel.chevron = toggle:CreateTexture(nil, "ARTWORK")
+    panel.chevron:SetSize(14, 14)
+    panel.chevron:SetPoint("LEFT", PAD - 4, 0)
+    panel.chevron:SetTexture(ARROW)
+    panel.chevron:SetVertexColor(0.8, 0.8, 0.8)
+    panel.chevron:SetAlpha(0.6)
+    toggle:SetScript("OnEnter", function() panel.chevron:SetAlpha(1) end)
+    toggle:SetScript("OnLeave", function() panel.chevron:SetAlpha(0.6) end)
+    toggle:SetScript("OnClick", function()
+        CraftNeedDB = CraftNeedDB or {}
+        CraftNeedDB.collapsed = not CraftNeedDB.collapsed
+        Refresh()
+    end)
+
+    panel.divider = Solid(panel, "BORDER", 1, 1, 1, 0.06)
+    panel.divider:SetPoint("TOPLEFT", PAD, -(PAD + HEADER_ICON + 8))
+    panel.divider:SetPoint("TOPRIGHT", -PAD, -(PAD + HEADER_ICON + 8))
+    panel.divider:SetHeight(1)
 
     panel.summary = panel:CreateFontString(nil, "OVERLAY")
     panel.summary:SetFontObject(SmallFont)
@@ -560,7 +578,7 @@ local function FillRow(r, res, x)
     r.detail:SetText(detail or "")
     r.status:ClearAllPoints()
     if detail then
-        r.status:SetPoint("TOPRIGHT", -8, -4)
+        r.status:SetPoint("TOPRIGHT", -8, -5)
     else
         r.status:SetPoint("RIGHT", -8, 1)
     end
@@ -611,6 +629,19 @@ Refresh = function()
         panel.planHint:SetText(("auto: uses all %s"):format(ItemName(res.plenty.id)))
     end
 
+    local collapsed = CraftNeedDB and CraftNeedDB.collapsed
+    panel.chevron:SetRotation(collapsed and 0 or -math.pi / 2)
+    if collapsed then
+        for _, r in ipairs(rowsPool) do r:Hide() end
+        panel.divider:Hide()
+        panel.summary:Hide()
+        panel:SetHeight(PAD * 2 + HEADER_ICON)
+        panel:Show()
+        return
+    end
+    panel.divider:Show()
+    panel.summary:Show()
+
     local width = panel:GetWidth() - PAD * 2
     local colW = (width - (COLS - 1) * COL_GAP) / COLS
     local top = PAD + HEADER_ICON + 16
@@ -621,7 +652,7 @@ Refresh = function()
         r:ClearAllPoints()
         r:SetPoint("TOPLEFT", PAD + col * (colW + COL_GAP), -(top + line * ROW_H))
         r:SetWidth(colW)
-        r.trackWidth = colW - (4 + ICON + 8)
+        r.trackWidth = colW - (4 + ICON + 8) - STATUS_W
         if FillRow(r, res, x) then totalMissing = totalMissing + 1 end
         r:Show()
     end
