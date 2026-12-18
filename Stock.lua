@@ -137,7 +137,7 @@ end
 local GOLD_ICON = " |TInterface\\MoneyFrame\\UI-GoldIcon:0:0:0:0|t"
 local SILVER_ICON = " |TInterface\\MoneyFrame\\UI-SilverIcon:0:0:0:0|t"
 local COPPER_ICON = " |TInterface\\MoneyFrame\\UI-CopperIcon:0:0:0:0|t"
-local GAP = "   "
+local GAP = " "
 
 function ns.FormatMoney(copper)
     copper = math.floor(copper + 0.5)
