@@ -179,6 +179,21 @@ local function DetailText(res, x)
     return #parts > 0 and table.concat(parts, " · ") or nil
 end
 
+local function SummaryText(res)
+    if res.target <= 0 then return "Set a plan amount to see what you need." end
+    local short = 0
+    for _, x in ipairs(res.rows) do
+        if x.missing > 0 then short = short + 1 end
+    end
+    if short == 0 then
+        return ("%sReady:|r you have everything for %d crafts."):format(Hex(GREEN), res.target)
+    end
+    local text = ("To craft %s%d|r you are short on %s%d|r reagent%s.")
+        :format(Hex(GOLD), res.target, Hex(RED), short, short == 1 and "" or "s")
+    local cost = CostText(res)
+    return cost and (text .. " " .. cost) or text
+end
+
 local function ChatLines(res)
     local out = {}
     if res.balanced then
@@ -708,7 +723,7 @@ local function FillRow(r, res, x)
     if x.missing == 0 then
         r.status:Hide(); r.statusLabel:Hide(); r.detail:Hide(); r.check:Show()
         r:SetAlpha(0.5)
-        return false
+        return
     end
 
     local c = x.buy > 0 and RED or YELLOW
@@ -725,7 +740,6 @@ local function FillRow(r, res, x)
     end
     r.status:Show(); r.statusLabel:Show(); r.detail:Show(); r.check:Hide()
     r:SetAlpha(1)
-    return true
 end
 
 Refresh = function()
@@ -774,21 +788,24 @@ Refresh = function()
     local titleBar = theme.titleBar or 0
     local collapsed = CraftNeedDB and CraftNeedDB.collapsed
     panel.chevron:SetRotation(collapsed and 0 or -math.pi / 2)
+    panel.summary:SetText(SummaryText(res))
+    panel.summary:ClearAllPoints()
+    if theme.titleBar then
+        panel.summary:SetPoint("CENTER", panel, "TOP", 0, -titleBar / 2 - 1)
+    end
+    panel.summary:SetShown(theme.titleBar ~= nil or not collapsed)
+    panel.divider:SetShown(not collapsed)
+
     if collapsed then
         for _, r in ipairs(rowsPool) do r:Hide() end
-        panel.divider:Hide()
-        panel.summary:Hide()
         panel:SetHeight(titleBar + PAD * 2 + HEADER_ICON)
         panel:Show()
         return
     end
-    panel.divider:Show()
-    panel.summary:Show()
 
     local width = panel:GetWidth() - PAD * 2
     local colW = (width - (COLS - 1) * COL_GAP) / COLS
     local top = titleBar + PAD + HEADER_ICON + 16
-    local totalMissing = 0
     for i, x in ipairs(res.rows) do
         local r = GetRow(i)
         local col, line = (i - 1) % COLS, math.floor((i - 1) / COLS)
@@ -796,28 +813,13 @@ Refresh = function()
         r:SetPoint("TOPLEFT", PAD + col * (colW + COL_GAP), -(top + line * ROW_H))
         r:SetWidth(colW)
         r.trackWidth = colW - (4 + ICON + 8) - STATUS_W
-        if FillRow(r, res, x) then totalMissing = totalMissing + 1 end
+        FillRow(r, res, x)
         r:Show()
     end
     for i = #res.rows + 1, #rowsPool do rowsPool[i]:Hide() end
 
     local bottom = top + math.ceil(#res.rows / COLS) * ROW_H
-
-    if res.target > 0 then
-        if totalMissing == 0 then
-            panel.summary:SetText(("%sReady:|r you have everything for %d crafts."):format(Hex(GREEN), res.target))
-        else
-            local text = ("To craft %s%d|r you are short on %s%d|r reagent%s.")
-                :format(Hex(GOLD), res.target, Hex(RED), totalMissing, totalMissing == 1 and "" or "s")
-            local cost = CostText(res)
-            panel.summary:SetText(cost and (text .. " " .. cost) or text)
-        end
-    else
-        panel.summary:SetText("Set a plan amount to see what you need.")
-    end
-    panel.summary:ClearAllPoints()
     if theme.titleBar then
-        panel.summary:SetPoint("CENTER", panel, "TOP", 0, -titleBar / 2 - 1)
         panel:SetHeight(bottom + PAD - 2)
     else
         panel.summary:SetPoint("TOPLEFT", PAD, -(bottom + 4))
