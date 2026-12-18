@@ -168,12 +168,12 @@ local function CostText(res)
 end
 
 local function DetailText(res, x)
+    if x.buy == 0 then return nil end
     local parts = {}
     if x.elsewhere > 0 then
-        parts[1] = x.buy > 0 and ("%d in mail/alts · buy %d"):format(math.min(x.elsewhere, x.missing), x.buy)
-            or "all in mail/alts"
+        parts[1] = ("%d in mail/alts"):format(x.elsewhere)
     end
-    if res.prices and x.buy > 0 then
+    if res.prices then
         parts[#parts + 1] = x.unit and ns.FormatMoney(x.unit * x.buy) or "no AH price"
     end
     return #parts > 0 and table.concat(parts, " · ") or nil
@@ -339,7 +339,6 @@ local function GetRow(i)
     r.statusLabel:SetFontObject(SmallFont)
     r.statusLabel:SetPoint("BOTTOMRIGHT", r.status, "BOTTOMLEFT", -4, 1)
     r.statusLabel:SetTextColor(0.5, 0.5, 0.5)
-    r.statusLabel:SetText("need")
 
     r.detail = r:CreateFontString(nil, "OVERLAY")
     r.detail:SetFontObject(SmallFont)
@@ -572,7 +571,8 @@ local function FillRow(r, res, x)
     end
 
     local c = x.buy > 0 and RED or YELLOW
-    r.status:SetText(x.missing)
+    r.status:SetText(x.buy > 0 and x.buy or x.missing)
+    r.statusLabel:SetText(x.buy > 0 and "need" or "in mail/alts")
     r.status:SetTextColor(c[1], c[2], c[3])
     local detail = DetailText(res, x)
     r.detail:SetText(detail or "")
