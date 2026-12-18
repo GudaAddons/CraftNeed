@@ -1,4 +1,4 @@
-local addonName = ...
+local addonName, ns = ...
 
 local GetAddOnMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
 local tocVersion = GetAddOnMetadata and GetAddOnMetadata(addonName, "Version")
@@ -6,7 +6,7 @@ local VERSION = (tocVersion and not tocVersion:find("@", 1, true)) and tocVersio
 
 local manualTarget, manualRecipe
 
-local PAD, ROW_H, COLS = 12, 34, 2
+local PAD, ROW_H, COLS, STATUS_W = 12, 34, 2, 180
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 local BAR = "Interface\\TargetingFrame\\UI-StatusBar"
 local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
@@ -15,6 +15,7 @@ local GOLD = { 1, 0.82, 0 }
 local GREEN = { 0.25, 0.85, 0.35 }
 local RED = { 0.95, 0.3, 0.25 }
 local ORANGE = { 1, 0.55, 0.2 }
+local YELLOW = { 1, 0.85, 0.3 }
 
 local DIFF = Enum.TradeskillRelativeDifficulty or { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
 local DIFFICULTY_COLORS = {
@@ -85,15 +86,15 @@ local function Analyze(recipeID, target)
     for _, slot in ipairs(s.reagentSlotSchematics) do
         local per = slot.quantityRequired or 0
         if slot.required ~= false and per > 0 and slot.reagents and #slot.reagents > 0 then
-            local have, firstID = 0, nil
+            local have, ids = 0, {}
             for _, r in ipairs(slot.reagents) do
                 if r.itemID then
-                    firstID = firstID or r.itemID
+                    ids[#ids + 1] = r.itemID
                     have = have + (C_Item.GetItemCount(r.itemID, true) or 0)
                 end
             end
-            if firstID then
-                rows[#rows + 1] = { id = firstID, have = have, per = per, n = math.floor(have / per) }
+            if #ids > 0 then
+                rows[#rows + 1] = { id = ids[1], ids = ids, have = have, per = per, n = math.floor(have / per) }
             end
         end
     end
@@ -116,12 +117,51 @@ local function Analyze(recipeID, target)
         target = target or plenty.n,
         manual = target ~= nil,
         balanced = limit.n == plenty.n,
+        prices = ns.HasPrices(),
+        cost = 0,
+        unpriced = 0,
     }
     for _, x in ipairs(rows) do
         x.need = res.target * x.per
         x.missing = math.max(0, x.need - x.have)
+        x.mail, x.alts, x.elsewhere, x.buy, x.unit = 0, nil, 0, x.missing, nil
+        if x.missing > 0 then
+            x.mail, x.alts = ns.Elsewhere(x.ids)
+            x.elsewhere = x.mail
+            for _, alt in ipairs(x.alts) do x.elsewhere = x.elsewhere + alt.count end
+            x.buy = math.max(0, x.missing - x.elsewhere)
+        end
+        if res.prices and x.buy > 0 then
+            x.unit = ns.UnitPrice(x.ids)
+            if x.unit then
+                res.cost = res.cost + x.unit * x.buy
+            else
+                res.unpriced = res.unpriced + 1
+            end
+        end
     end
     return res
+end
+
+local function CostText(res)
+    if not res.prices or (res.cost == 0 and res.unpriced == 0) then return nil end
+    local text = "Buying the rest costs about " .. ns.FormatMoney(res.cost)
+    if res.unpriced > 0 then
+        text = text .. (" + %d item%s with no AH price"):format(res.unpriced, res.unpriced == 1 and "" or "s")
+    end
+    return text .. "."
+end
+
+local function DetailText(res, x)
+    local parts = {}
+    if x.elsewhere > 0 then
+        parts[1] = x.buy > 0 and ("%d in mail/alts · buy %d"):format(math.min(x.elsewhere, x.missing), x.buy)
+            or "all in mail/alts"
+    end
+    if res.prices and x.buy > 0 then
+        parts[#parts + 1] = x.unit and ns.FormatMoney(x.unit * x.buy) or "no AH price"
+    end
+    return #parts > 0 and table.concat(parts, " · ") or nil
 end
 
 local function ChatLines(res)
@@ -133,12 +173,18 @@ local function ChatLines(res)
     end
     local parts = {}
     for _, x in ipairs(res.rows) do
-        if x.missing > 0 then parts[#parts + 1] = ("%d more %s"):format(x.missing, ItemName(x.id)) end
+        if x.missing > 0 then
+            local part = ("%d more %s"):format(x.missing, ItemName(x.id))
+            if x.elsewhere > 0 then part = part .. (" (%d in mail/alts)"):format(x.elsewhere) end
+            parts[#parts + 1] = part
+        end
     end
     if res.target > 0 and (res.manual or not res.balanced) then
         out[2] = ("For %d crafts: %s"):format(res.target,
             #parts > 0 and ("need " .. table.concat(parts, ", ")) or "you have everything.")
     end
+    local costLine = CostText(res)
+    if costLine then out[#out + 1] = costLine end
     return out
 end
 
@@ -215,9 +261,12 @@ local function GetRow(i)
     r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     r.status = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    r.status:SetPoint("RIGHT", -8, 0)
-    r.status:SetWidth(70)
     r.status:SetJustifyH("RIGHT")
+
+    r.detail = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.detail:SetPoint("BOTTOMRIGHT", -8, 3)
+    r.detail:SetJustifyH("RIGHT")
+    r.detail:SetTextColor(0.75, 0.75, 0.75)
 
     r.check = r:CreateTexture(nil, "OVERLAY")
     r.check:SetSize(16, 16)
@@ -230,7 +279,7 @@ local function GetRow(i)
     r.name:SetWordWrap(false)
 
     r.count = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    r.count:SetPoint("TOPRIGHT", r, "TOPRIGHT", -86, -5)
+    r.count:SetPoint("TOPRIGHT", r, "TOPRIGHT", -STATUS_W, -5)
     r.count:SetJustifyH("RIGHT")
     r.name:SetPoint("RIGHT", r.count, "LEFT", -6, 0)
 
@@ -238,7 +287,7 @@ local function GetRow(i)
     r.barBg:SetTexture(WHITE)
     r.barBg:SetVertexColor(0, 0, 0, 0.6)
     r.barBg:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 7, 1)
-    r.barBg:SetPoint("RIGHT", r, "RIGHT", -86, 0)
+    r.barBg:SetPoint("RIGHT", r, "RIGHT", -STATUS_W, 0)
     r.barBg:SetHeight(5)
 
     r.bar = CreateFrame("StatusBar", nil, r)
@@ -251,6 +300,14 @@ local function GetRow(i)
         if not self.itemID then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.itemID)
+        local x = self.data
+        if x and x.elsewhere > 0 then
+            GameTooltip:AddLine(" ")
+            if x.mail > 0 then GameTooltip:AddDoubleLine("Mail", x.mail, 1, 0.82, 0, 1, 1, 1) end
+            for _, alt in ipairs(x.alts) do
+                GameTooltip:AddDoubleLine(alt.name, alt.count, 1, 0.82, 0, 1, 1, 1)
+            end
+        end
         GameTooltip:Show()
         self:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.8)
     end)
@@ -430,6 +487,7 @@ Refresh = function()
         r:SetPoint("TOPLEFT", PAD + col * (colW + 8), -(top + line * ROW_H))
         r:SetWidth(colW)
         r.itemID = x.id
+        r.data = x
         r.icon:SetTexture(ItemIcon(x.id))
         r.name:SetText(ItemName(x.id))
 
@@ -447,12 +505,21 @@ Refresh = function()
         if x.missing > 0 then
             totalMissing = totalMissing + 1
             r.bar:SetStatusBarColor(RED[1], RED[2], RED[3])
+            local sc = x.buy > 0 and RED or YELLOW
             r.status:SetText(("need %d"):format(x.missing))
-            r.status:SetTextColor(RED[1], RED[2], RED[3])
-            r.status:Show(); r.check:Hide()
+            r.status:SetTextColor(sc[1], sc[2], sc[3])
+            local detail = DetailText(res, x)
+            r.detail:SetText(detail or "")
+            r.status:ClearAllPoints()
+            if detail then
+                r.status:SetPoint("TOPRIGHT", -8, -3)
+            else
+                r.status:SetPoint("RIGHT", -8, 0)
+            end
+            r.status:Show(); r.detail:Show(); r.check:Hide()
         else
             r.bar:SetStatusBarColor(GREEN[1], GREEN[2], GREEN[3])
-            r.status:Hide(); r.check:Show()
+            r.status:Hide(); r.detail:Hide(); r.check:Show()
         end
         r:Show()
     end
@@ -465,8 +532,10 @@ Refresh = function()
         if totalMissing == 0 then
             panel.summary:SetText(("%sReady:|r you have everything for %d crafts."):format(Hex(GREEN), res.target))
         else
-            panel.summary:SetText(("To craft %s%d|r you are short on %s%d|r reagent%s. Shift-click a row to link it.")
-                :format(Hex(GOLD), res.target, Hex(RED), totalMissing, totalMissing == 1 and "" or "s"))
+            local text = ("To craft %s%d|r you are short on %s%d|r reagent%s.")
+                :format(Hex(GOLD), res.target, Hex(RED), totalMissing, totalMissing == 1 and "" or "s")
+            local cost = CostText(res)
+            panel.summary:SetText(cost and (text .. " " .. cost) or text)
         end
     else
         panel.summary:SetText("Set a plan amount to see what you need.")
@@ -488,8 +557,12 @@ local function SetupUI()
         page:HookScript("OnShow", QueueRefresh)
         page:HookScript("OnHide", function() panel:Hide() end)
     end
-    ProfessionsFrame:HookScript("OnShow", QueueRefresh)
+    ProfessionsFrame:HookScript("OnShow", function()
+        ns.ClearStock()
+        QueueRefresh()
+    end)
     ProfessionsFrame:HookScript("OnHide", function() panel:Hide() end)
+    ns.WatchStock(function() if panel:IsShown() then QueueRefresh() end end)
     Refresh()
 end
 
