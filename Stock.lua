@@ -8,9 +8,9 @@ local function GudaBagsCounts(itemID)
     local mail, alts = 0, {}
     for _, c in ipairs(list) do
         if c.isCurrent then
-            mail = c.mail
+            mail = c.mail or 0
         elseif c.sameRealm and c.faction == faction then
-            local n = c.bags + c.bank + c.mail
+            local n = (c.bags or 0) + (c.bank or 0) + (c.mail or 0)
             if n > 0 then alts[#alts + 1] = { name = c.name, count = n } end
         end
     end

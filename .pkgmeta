@@ -2,4 +2,3 @@ package-as: CraftNeed
 
 ignore:
   - .github
-  - README.md

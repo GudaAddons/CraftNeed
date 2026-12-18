@@ -18,6 +18,9 @@ NumberFont:SetShadowOffset(1, -1)
 local SmallFont = CreateFont("CraftNeedSmallFont")
 SmallFont:SetFont(THIN, 12, "")
 SmallFont:SetShadowOffset(1, -1)
+local BigFont = CreateFont("CraftNeedBigFont")
+BigFont:SetFont(THIN, 24, "")
+BigFont:SetShadowOffset(1, -1)
 
 local GOLD = { 1, 0.82, 0 }
 local GREEN = { 0.25, 0.85, 0.35 }
@@ -26,6 +29,8 @@ local ORANGE = { 1, 0.55, 0.2 }
 local YELLOW = { 1, 0.85, 0.3 }
 local BLUE = { 0.3, 0.6, 1 }
 local PURPLE = { 0.7, 0.45, 1 }
+local WHITE = { 1, 1, 1 }
+local UNKNOWN_QUALITY = { 0.3, 0.3, 0.3 }
 local SEGMENT_COLORS = { GREEN, BLUE, YELLOW, PURPLE }
 
 local DIFF = Enum.TradeskillRelativeDifficulty or { Optimal = 0, Medium = 1, Easy = 2, Trivial = 3 }
@@ -40,6 +45,13 @@ local function DifficultyColor(info)
     if not info then return GOLD end
     if info.canSkillUp == false then return DIFFICULTY_COLORS[DIFF.Trivial] end
     return DIFFICULTY_COLORS[info.relativeDifficulty] or GOLD
+end
+
+local function Print(text) print("|cff33ff99CraftNeed|r: " .. text) end
+
+local function DB()
+    CraftNeedDB = CraftNeedDB or {}
+    return CraftNeedDB
 end
 
 local function Hex(c) return ("|cff%02x%02x%02x"):format(c[1] * 255, c[2] * 255, c[3] * 255) end
@@ -71,18 +83,23 @@ local function IsSkillMaxed(recipeID)
     return ok and prof and (prof.skillLevel or 0) >= MAX_SKILL
 end
 
+local function QualityRGB(itemID, fallback)
+    local quality = itemID and C_Item.GetItemQualityByID(itemID)
+    if not quality then
+        if itemID then RequestItem(itemID) end
+        fallback = fallback or UNKNOWN_QUALITY
+        return fallback[1], fallback[2], fallback[3]
+    end
+    local r, g, b = C_Item.GetItemQualityColor(quality)
+    return r, g, b
+end
+
 local function NameColor(recipeID, info, outputID)
     if not IsSkillMaxed(recipeID) then
         local c = DifficultyColor(info)
         return c[1], c[2], c[3]
     end
-    local quality = outputID and C_Item.GetItemQualityByID(outputID)
-    if not quality then
-        if outputID then RequestItem(outputID) end
-        return 1, 1, 1
-    end
-    local r, g, b = C_Item.GetItemQualityColor(quality)
-    return r, g, b
+    return QualityRGB(outputID, WHITE)
 end
 
 local function ItemIcon(id)
@@ -139,13 +156,11 @@ local function Analyze(recipeID, target)
     for _, x in ipairs(rows) do
         x.need = res.target * x.per
         x.missing = math.max(0, x.need - x.have)
-        x.mail, x.alts, x.elsewhere, x.buy, x.unit = 0, nil, 0, x.missing, nil
-        if x.missing > 0 then
-            x.mail, x.alts = ns.Elsewhere(x.ids)
-            x.elsewhere = x.mail
-            for _, alt in ipairs(x.alts) do x.elsewhere = x.elsewhere + alt.count end
-            x.buy = math.max(0, x.missing - x.elsewhere)
-        end
+        x.mail, x.alts = ns.Elsewhere(x.ids)
+        x.elsewhere = x.mail
+        for _, alt in ipairs(x.alts) do x.elsewhere = x.elsewhere + alt.count end
+        x.buy = math.max(0, x.missing - x.elsewhere)
+        x.unit = nil
         if res.prices and x.buy > 0 then
             x.unit = ns.UnitPrice(x.ids)
             if x.unit then
@@ -234,6 +249,8 @@ local THEMES = {
         nameFont = "GameFontHighlight",
         numberFont = NumberFont,
         smallFont = SmallFont,
+        bigFont = BigFont,
+        inputFont = NumberFont,
     },
     blizzard = {
         border = "ButtonFrameTemplateNoPortrait",
@@ -247,12 +264,14 @@ local THEMES = {
         nameFont = "GameFontHighlight_NoShadow",
         numberFont = "Number14FontWhite",
         smallFont = "GameFontHighlightSmall",
+        bigFont = "GameFontNormalHuge",
+        inputFont = "GameFontHighlight",
     },
 }
 local DEFAULT_THEME = "blizzard"
 
 local function ThemeName()
-    local name = CraftNeedDB and CraftNeedDB.theme
+    local name = DB().theme
     return THEMES[name] and name or DEFAULT_THEME
 end
 
@@ -290,6 +309,12 @@ local function Paint(texture, spec)
     texture:SetAlpha(spec.alpha or 1)
 end
 
+local function BrightenOnHover(button, target)
+    target:SetAlpha(0.6)
+    button:SetScript("OnEnter", function() target:SetAlpha(1) end)
+    button:SetScript("OnLeave", function() target:SetAlpha(0.6) end)
+end
+
 local function ArrowButton(parent, pointsLeft)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(16, 16)
@@ -298,9 +323,7 @@ local function ArrowButton(parent, pointsLeft)
     t:SetTexture(ARROW)
     if pointsLeft then t:SetTexCoord(1, 0, 0, 1) end
     t:SetVertexColor(0.8, 0.8, 0.8)
-    b:SetAlpha(0.6)
-    b:SetScript("OnEnter", function(self) self:SetAlpha(1) end)
-    b:SetScript("OnLeave", function(self) self:SetAlpha(0.6) end)
+    BrightenOnHover(b, b)
     return b
 end
 
@@ -313,8 +336,11 @@ local function SetCollapseArt(button, collapsed)
         button:SetPushedAtlas(HasAtlas(atlas .. "-pressed") and atlas .. "-pressed" or atlas)
         if HasAtlas("RedButton-Highlight") then button:SetHighlightAtlas("RedButton-Highlight", "ADD") end
     else
+        local rotation = collapsed and 0 or -math.pi / 2
         button:SetNormalTexture(ARROW)
-        button:GetNormalTexture():SetRotation(collapsed and 0 or -math.pi / 2)
+        button:GetNormalTexture():SetRotation(rotation)
+        button:SetHighlightTexture(ARROW, "ADD")
+        button:GetHighlightTexture():SetRotation(rotation)
     end
 end
 
@@ -358,42 +384,6 @@ local function SetSegments(r, total, ...)
     if not r:GetScript("OnUpdate") then r:SetScript("OnUpdate", AnimateSegments) end
 end
 
-local function QualityRGB(itemID)
-    local quality = C_Item.GetItemQualityByID(itemID)
-    if not quality then return 0.3, 0.3, 0.3 end
-    local r, g, b = C_Item.GetItemQualityColor(quality)
-    return r, g, b
-end
-
-local function FindInBags(itemID)
-    if not (C_Container and C_Container.GetContainerItemID) then return nil end
-    for bag = 0, NUM_BAG_SLOTS or 4 do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            if C_Container.GetContainerItemID(bag, slot) == itemID then return bag, slot end
-        end
-    end
-end
-
-local function TooltipFilled()
-    return (GameTooltip:NumLines() or 0) > 0
-end
-
-local function SetItemTooltip(itemID)
-    local bag, slot = FindInBags(itemID)
-    if bag then
-        GameTooltip:SetBagItem(bag, slot)
-        if TooltipFilled() then return end
-    end
-    local _, link = C_Item.GetItemInfo(itemID)
-    GameTooltip:SetHyperlink(link or ("item:" .. itemID))
-    if TooltipFilled() then return end
-    if GameTooltip.SetItemByID then
-        GameTooltip:SetItemByID(itemID)
-        if TooltipFilled() then return end
-    end
-    GameTooltip:SetText(ItemName(itemID), QualityRGB(itemID))
-end
-
 local function TooltipLine(label, count, color)
     GameTooltip:AddDoubleLine(label, count, color[1], color[2], color[3], 1, 1, 1)
 end
@@ -430,24 +420,26 @@ local function CurrentRecipeID()
 end
 
 local function ToggleCollapsed()
-    CraftNeedDB = CraftNeedDB or {}
-    CraftNeedDB.collapsed = not CraftNeedDB.collapsed
+    local db = DB()
+    db.collapsed = not db.collapsed
     Refresh()
 end
 
-local function SetTarget(n)
-    local id = CurrentRecipeID()
-    if n and n >= 0 and id then
-        manualTarget, manualRecipe = math.floor(n), id
+local function SetPlan(n, recipeID)
+    if n and n >= 0 and recipeID then
+        manualTarget, manualRecipe = math.floor(n), recipeID
     else
         manualTarget, manualRecipe = nil, nil
     end
+end
+
+local function SetTarget(n)
+    SetPlan(n, CurrentRecipeID())
     Refresh()
 end
 
 local function ApplyRowTheme(r, t)
     Paint(r.hover, t.hover)
-    r.track:SetColorTexture(t.track[1], t.track[2], t.track[3], t.track[4])
 
     r.name:SetFontObject(Font(t.nameFont))
     r.status:SetFontObject(Font(t.numberFont))
@@ -585,7 +577,7 @@ local function ApplyTheme()
     panel.iconEdge:SetPoint("TOPLEFT", iconX - 1, -PAD + 1)
     panel.toggle:SetShown(not t.titleBar)
     panel.titleToggle:SetShown(t.titleBar ~= nil)
-    panel.titleToggle:SetHeight(t.titleBar or 1)
+    if t.titleBar then panel.titleToggle:SetHeight(t.titleBar) end
     local titleBar = t.titleBar or 0
     panel.header:ClearAllPoints()
     local side = t.side or 0
@@ -610,6 +602,8 @@ local function ApplyTheme()
         label:SetTextColor(0.5, 0.5, 0.5)
     end
     panel.auto.label:SetFontObject(small)
+    panel.max:SetFontObject(Font(t.bigFont))
+    panel.box:SetFontObject(Font(t.inputFont))
     panel.summary:SetFontObject(small)
     panel.summary:SetTextColor(0.8, 0.8, 0.8)
 
@@ -680,7 +674,6 @@ local function Build()
     local box = CreateFrame("EditBox", nil, plan)
     box:SetSize(36, 16)
     box:SetPoint("RIGHT", nextButton, "LEFT", -2, 0)
-    box:SetFontObject("GameFontHighlight")
     box:SetJustifyH("CENTER")
     box:SetAutoFocus(false)
     box:SetNumeric(true)
@@ -721,9 +714,7 @@ local function Build()
     panel.chevron:SetPoint("LEFT", PAD - 4, 0)
     panel.chevron:SetTexture(ARROW)
     panel.chevron:SetVertexColor(0.8, 0.8, 0.8)
-    panel.chevron:SetAlpha(0.6)
-    toggle:SetScript("OnEnter", function() panel.chevron:SetAlpha(1) end)
-    toggle:SetScript("OnLeave", function() panel.chevron:SetAlpha(0.6) end)
+    BrightenOnHover(toggle, panel.chevron)
     toggle:SetScript("OnClick", ToggleCollapsed)
 
     local recipeButton = CreateFrame("Button", nil, header)
@@ -735,7 +726,7 @@ local function Build()
         if not res then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if res.outputID then
-            SetItemTooltip(res.outputID)
+            GameTooltip:SetItemByID(res.outputID)
         else
             GameTooltip:SetSpellByID(res.recipeID)
         end
@@ -769,6 +760,7 @@ local function Build()
 
     panel.summary = panel:CreateFontString(nil, "OVERLAY")
     panel.summary:SetJustifyH("LEFT")
+    panel.summary:SetWordWrap(false)
 
     panel:SetScript("OnShow", function(self)
         fade:Play()
@@ -847,7 +839,8 @@ Refresh = function()
     panel.res = res
     if not res then panel:Hide() return end
 
-    local info = C_TradeSkillUI.GetRecipeInfo(recipeID)
+    local okInfo, info = pcall(C_TradeSkillUI.GetRecipeInfo, recipeID)
+    if not okInfo then info = nil end
     panel.icon:SetTexture((info and info.icon) or 134400)
     panel.title:SetText(res.name)
     local nr, ng, nb = NameColor(recipeID, info, res.outputID)
@@ -877,13 +870,15 @@ Refresh = function()
 
     local theme = Theme()
     local titleBar = theme.titleBar or 0
-    local collapsed = CraftNeedDB and CraftNeedDB.collapsed
+    local collapsed = DB().collapsed
     panel.chevron:SetRotation(collapsed and 0 or -math.pi / 2)
     if theme.titleBar then SetCollapseArt(panel.collapseButton, collapsed) end
     panel.summary:SetText(SummaryText(res))
     panel.summary:ClearAllPoints()
     if theme.titleBar then
-        panel.summary:SetPoint("CENTER", panel, "TOP", 0, -titleBar / 2 - 1)
+        local y = -titleBar / 2 - 1
+        panel.summary:SetPoint("LEFT", panel, "TOPLEFT", 34, y)
+        panel.summary:SetPoint("RIGHT", panel, "TOPRIGHT", -34, y)
     end
     panel.summary:SetShown(theme.titleBar ~= nil or not collapsed)
     panel.divider:SetShown(not collapsed)
@@ -915,7 +910,8 @@ Refresh = function()
     if theme.titleBar then
         panel:SetHeight(bottom + PAD - 2)
     else
-        panel.summary:SetPoint("TOPLEFT", PAD, -(bottom + 4))
+        panel.summary:SetPoint("TOPLEFT", left, -(bottom + 4))
+        panel.summary:SetPoint("TOPRIGHT", -left, -(bottom + 4))
         panel:SetHeight(bottom + 4 + 14 + PAD - 2)
     end
     panel:Show()
@@ -952,42 +948,41 @@ end
 SLASH_CRAFTNEED1 = "/need"
 SLASH_CRAFTNEED2 = "/craftneed"
 SlashCmdList.CRAFTNEED = function(msg)
-    if msg and msg:lower():match("^%s*version") then
-        print("|cff33ff99CraftNeed|r: version " .. VERSION)
+    msg = (msg or ""):lower()
+    if msg:match("^%s*version") then
+        Print("version " .. VERSION)
         return
     end
-    local themeArg = msg and msg:lower():match("^%s*theme%s*(%a*)")
+    local themeArg = msg:match("^%s*theme%s*(%a*)")
     if themeArg then
         if THEMES[themeArg] then
-            CraftNeedDB = CraftNeedDB or {}
-            CraftNeedDB.theme = themeArg
+            DB().theme = themeArg
             if panel then
                 ApplyTheme()
                 Refresh()
             end
         elseif themeArg ~= "" then
-            print("|cff33ff99CraftNeed|r: unknown theme. Use /need theme blizzard or /need theme minimal.")
+            Print("unknown theme. Use /need theme blizzard or /need theme minimal.")
             return
         end
-        print("|cff33ff99CraftNeed|r: theme " .. ThemeName())
+        Print("theme " .. ThemeName())
         return
     end
     local recipeID = CurrentRecipeID()
     if not recipeID then
-        print("|cff33ff99CraftNeed|r: open a profession and select a recipe first.")
+        Print("open a profession and select a recipe first.")
         return
     end
     local n = tonumber(msg)
-    if n and n > 0 then
-        manualTarget, manualRecipe = math.floor(n), recipeID
-    else
-        manualTarget, manualRecipe = nil, nil
+    if n then SetPlan(n, recipeID) end
+    Refresh()
+    local res = panel and panel.res
+    if not (res and res.recipeID == recipeID) then
+        res = Analyze(recipeID, manualRecipe == recipeID and manualTarget or nil)
     end
-    local res = Analyze(recipeID, manualTarget)
     if not res then
-        print("|cff33ff99CraftNeed|r: this recipe has no item reagents.")
+        Print("this recipe has no item reagents.")
         return
     end
-    for _, line in ipairs(ChatLines(res)) do print("|cff33ff99CraftNeed|r: " .. line) end
-    Refresh()
+    for _, line in ipairs(ChatLines(res)) do Print(line) end
 end
